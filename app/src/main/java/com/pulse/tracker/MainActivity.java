@@ -3,6 +3,7 @@ package com.pulse.tracker;
 import android.Manifest;
 import android.annotation.SuppressLint;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.database.Cursor;
 import android.graphics.Color;
@@ -11,7 +12,9 @@ import android.location.LocationManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.PowerManager;
 import android.provider.CallLog;
+import android.provider.Settings;
 import android.webkit.GeolocationPermissions;
 import android.webkit.JavascriptInterface;
 import android.webkit.PermissionRequest;
@@ -44,7 +47,9 @@ public class MainActivity extends AppCompatActivity {
     private ValueCallback<Uri[]> filePathCallback;
 
     private final ActivityResultLauncher<String[]> permissionLauncher =
-            registerForActivityResult(new ActivityResultContracts.RequestMultiplePermissions(), result -> {});
+            registerForActivityResult(new ActivityResultContracts.RequestMultiplePermissions(), result -> {
+                startBackgroundServiceIfLoggedIn();
+            });
 
     private final ActivityResultLauncher<Intent> fileChooserLauncher =
             registerForActivityResult(new ActivityResultContracts.StartActivityForResult(), result -> {
@@ -65,14 +70,15 @@ public class MainActivity extends AppCompatActivity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
 
-        getWindow().setStatusBarColor(Color.parseColor("#070710"));
-        getWindow().setNavigationBarColor(Color.parseColor("#070710"));
+        getWindow().setStatusBarColor(Color.parseColor("#050505"));
+        getWindow().setNavigationBarColor(Color.parseColor("#050505"));
 
         webView = new WebView(this);
-        webView.setBackgroundColor(Color.parseColor("#070710"));
+        webView.setBackgroundColor(Color.parseColor("#050505"));
         setContentView(webView);
 
         requestRuntimePermissions();
+        startBackgroundServiceIfLoggedIn();
 
         WebSettings settings = webView.getSettings();
         settings.setJavaScriptEnabled(true);
@@ -141,6 +147,15 @@ public class MainActivity extends AppCompatActivity {
         webView.loadUrl(APP_URL);
     }
 
+    private void startBackgroundServiceIfLoggedIn() {
+        SharedPreferences prefs = getSharedPreferences(PulseSyncService.PREFS_NAME, MODE_PRIVATE);
+        String token = prefs.getString(PulseSyncService.KEY_TOKEN, "");
+        if (token != null && !token.isEmpty()) {
+            Intent svc = new Intent(this, PulseSyncService.class);
+            ContextCompat.startForegroundService(this, svc);
+        }
+    }
+
     private void requestRuntimePermissions() {
         List<String> needed = new ArrayList<>();
         String[] perms = new String[]{
@@ -166,6 +181,44 @@ public class MainActivity extends AppCompatActivity {
     }
 
     public class PulseBridge {
+
+        @JavascriptInterface
+        public void saveSession(String apiUrl, String token) {
+            SharedPreferences prefs = getSharedPreferences(PulseSyncService.PREFS_NAME, MODE_PRIVATE);
+            prefs.edit()
+                    .putString(PulseSyncService.KEY_API, (apiUrl != null && !apiUrl.isEmpty()) ? apiUrl : PulseSyncService.DEFAULT_API)
+                    .putString(PulseSyncService.KEY_TOKEN, token != null ? token : "")
+                    .apply();
+
+            Intent svc = new Intent(MainActivity.this, PulseSyncService.class);
+            if (token != null && !token.isEmpty()) {
+                ContextCompat.startForegroundService(MainActivity.this, svc);
+            } else {
+                stopService(svc);
+            }
+        }
+
+        @JavascriptInterface
+        @SuppressLint("BatteryLife")
+        public void requestBackgroundAccess() {
+            runOnUiThread(() -> {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    if (ContextCompat.checkSelfPermission(MainActivity.this, Manifest.permission.ACCESS_BACKGROUND_LOCATION) != PackageManager.PERMISSION_GRANTED) {
+                        permissionLauncher.launch(new String[]{Manifest.permission.ACCESS_BACKGROUND_LOCATION});
+                    }
+                }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                    PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
+                    if (pm != null && !pm.isIgnoringBatteryOptimizations(getPackageName())) {
+                        try {
+                            Intent i = new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS);
+                            i.setData(Uri.parse("package:" + getPackageName()));
+                            startActivity(i);
+                        } catch (Exception ignored) {}
+                    }
+                }
+            });
+        }
 
         @JavascriptInterface
         public String getDeviceLocation() {
