@@ -166,22 +166,22 @@ body{background:var(--bg);color:var(--txt);min-height:100dvh}
 <div id="authView">
   <div class="shell">
     <div class="brand">
-      <div class="logo"><div class="dot">PL</div><div><h1>Pulse</h1><div class="tag">Work. Achieve. Earn.</div></div></div>
-      <div class="hero">Your work,<br>tracked and rewarded.</div>
-      <div class="sub">Tasks, field visits and weekly rewards — all in one place.</div>
-      <div class="feat"><div class="ic">✅</div><div><div class="ft">Smart Tasks</div><div class="fs">Assigned and self-created, in one list</div></div></div>
-      <div class="feat"><div class="ic">📍</div><div><div class="ft">Field Visits</div><div class="fs">GPS check-ins with geofence verify</div></div></div>
-      <div class="feat"><div class="ic">⏱️</div><div><div class="ft">Reminders &amp; Timer</div><div class="fs">Never miss a deadline again</div></div></div>
+      <div class="logo"><div class="dot">PL</div><div><h1>Pulse</h1><div class="tag">Focus. Finish. Level Up.</div></div></div>
+      <div class="hero">Your day,<br>planned and won.</div>
+      <div class="sub">Personal tasks, check-ins and weekly rewards — all in one place.</div>
+      <div class="feat"><div class="ic">✅</div><div><div class="ft">Smart Tasks</div><div class="fs">Personal and shared tasks, cleanly tracked</div></div></div>
+      <div class="feat"><div class="ic">📍</div><div><div class="ft">Check-Ins</div><div class="fs">Spot logs with location tag</div></div></div>
+      <div class="feat"><div class="ic">⏱️</div><div><div class="ft">Reminders &amp; Timer</div><div class="fs">Stay sharp on every target</div></div></div>
       <div class="feat"><div class="ic">🎁</div><div><div class="ft">Weekly Rewards</div><div class="fs">Hit 80% → unlock your reward</div></div></div>
     </div>
     <div class="form">
       <div class="welcome">Welcome back 👋</div>
-      <div class="wsub">Sign in with your User ID and PIN.</div>
-      <div class="field"><label>User ID</label><input id="inUser" autocomplete="username" placeholder="e.g. admin"></div>
+      <div class="wsub">Enter your ID and PIN to jump in.</div>
+      <div class="field"><label>User ID</label><input id="inUser" autocomplete="username" placeholder="e.g. owner"></div>
       <div class="field"><label>PIN</label><div class="eye">
         <input id="inPin" type="password" inputmode="numeric" autocomplete="current-password" placeholder="••••">
         <span onclick="togglePin()" id="eyeIc">👁</span></div></div>
-      <button class="btn" id="btnLogin" onclick="doLogin()">Sign In ⚡</button>
+      <button class="btn" id="btnLogin" onclick="doLogin()">Enter Pulse ⚡</button>
     </div>
   </div>
 </div>
@@ -191,31 +191,31 @@ body{background:var(--bg);color:var(--txt);min-height:100dvh}
   <div class="topbar">
     <div class="logo"><div class="dot">PL</div><div><h1 style="font-size:16px">Pulse</h1></div></div>
     <div class="userchip">
-      <div class="av" id="uAv">U</div>
-      <div><div class="un" id="uName">User</div><div class="ur" id="uRole">Employee</div></div>
-      <button class="btn ghost sm" onclick="doLogout()">Sign Out 👋</button>
+      <div class="av" id="uAv">P</div>
+      <div><div class="un" id="uName">User</div><div class="ur" id="uRole">Member</div></div>
+      <button class="btn ghost sm" onclick="doLogout()">Lock 🔒</button>
     </div>
   </div>
   <div class="nav" id="nav"></div>
   <div class="content">
     <!-- DASHBOARD -->
     <div class="page show" id="pg-dash">
-      <div class="greet" id="greet">Hello!</div>
+      <div class="greet" id="greet">Hey!</div>
       <div class="greet-sub" id="greetSub"></div>
       <div class="box">
-        <h4>Today's Progress</h4>
+        <h4>Today's Momentum</h4>
         <div class="ring-wrap">
           <div class="ring" id="ring"><div class="pv" id="ringPv">0%</div></div>
           <div class="cards" style="flex:1;margin:0">
             <div class="stat"><div class="n" id="sTotal">0</div><div class="l">Tasks</div><div class="bar" style="background:var(--accent2)"></div></div>
             <div class="stat"><div class="n" id="sDone">0</div><div class="l">Completed</div><div class="bar" style="background:var(--ok)"></div></div>
-            <div class="stat"><div class="n" id="sPend">0</div><div class="l">Pending</div><div class="bar" style="background:var(--warn)"></div></div>
+            <div class="stat"><div class="n" id="sPend">0</div><div class="l">In Queue</div><div class="bar" style="background:var(--warn)"></div></div>
             <div class="stat"><div class="n" id="sOver">0</div><div class="l">Overdue</div><div class="bar" style="background:var(--danger)"></div></div>
           </div>
         </div>
       </div>
       <div class="box">
-        <h4>Upcoming Today</h4>
+        <h4>Today's Reminders</h4>
         <div id="remList"><div class="empty">Loading…</div></div>
       </div>
       <div class="box">
@@ -227,12 +227,12 @@ body{background:var(--bg);color:var(--txt);min-height:100dvh}
     <!-- TASKS (PHASE 2) -->
     <div class="page" id="pg-tasks">
       <div class="greet">Tasks</div>
-      <div class="greet-sub">Create tasks, submit completion proof, and track progress</div>
+      <div class="greet-sub">Add tasks, drop completion proof, and stay on track</div>
 
       <div class="box">
-        <h4 id="createBoxTitle">Create Task</h4>
-        <div class="field"><label>Title</label><input id="tTitle" placeholder="e.g. Daily site inspection"></div>
-        <div class="field"><label>Description</label><textarea id="tDesc" placeholder="Details, checklist, or instructions…"></textarea></div>
+        <h4 id="createBoxTitle">New Task</h4>
+        <div class="field"><label>Title</label><input id="tTitle" placeholder="e.g. Workout + 45m deep focus"></div>
+        <div class="field"><label>Notes</label><textarea id="tDesc" placeholder="Key steps or checklist…"></textarea></div>
         <div class="row3">
           <div class="field"><label>Priority</label>
             <select id="tPriority">
@@ -248,14 +248,14 @@ body{background:var(--bg);color:var(--txt);min-height:100dvh}
           <div class="chk-row"><input type="checkbox" id="tReqProof"><label for="tReqProof" style="margin:0;color:var(--txt)">Require proof (note, photo, or GPS) on completion</label></div>
         </div>
         <div class="field" id="assignWrap" style="display:none">
-          <label>Assign To Employees (Admin — leave empty for self)</label>
+          <label>Share With People (Leave empty for yourself)</label>
           <div class="assignee-box" id="assigneeList"><div class="empty">Loading users…</div></div>
         </div>
-        <button class="btn" id="btnCreateTask" onclick="doCreateTask()">Add Task ➕</button>
+        <button class="btn" id="btnCreateTask" onclick="doCreateTask()">Create Task ➕</button>
       </div>
 
       <div class="box">
-        <h4>Task Queue</h4>
+        <h4>Your Task List</h4>
         <div class="filterbar">
           <input id="fSearch" placeholder="Search title or ID…" oninput="renderTasks()">
           <select id="fStatus" onchange="loadTasks()">
@@ -268,13 +268,13 @@ body{background:var(--bg);color:var(--txt);min-height:100dvh}
             <option value="Cancelled">Cancelled</option>
           </select>
           <select id="fSource" onchange="loadTasks()">
-            <option value="ALL">All Sources</option>
-            <option value="Self">Self Created</option>
-            <option value="Admin Assigned">Admin Assigned</option>
+            <option value="ALL">All Types</option>
+            <option value="Personal">Personal</option>
+            <option value="Shared">Shared</option>
           </select>
           <select id="fScope" style="display:none" onchange="loadTasks()">
             <option value="mine">My Tasks</option>
-            <option value="all">All Org Tasks</option>
+            <option value="all">All Tasks</option>
           </select>
           <button class="btn ghost sm" onclick="loadTasks()">Refresh ↻</button>
         </div>
@@ -294,16 +294,16 @@ body{background:var(--bg);color:var(--txt);min-height:100dvh}
       </div>
     </div>
 
-    <!-- ADMIN (Phase 2 approvals queue + roadmap) -->
-    <div class="page" id="pg-admin">
-      <div class="greet">Admin</div>
-      <div class="greet-sub">Approve or reject submitted tasks with audit trail</div>
+    <!-- REVIEW (PHASE 2) -->
+    <div class="page" id="pg-review">
+      <div class="greet">Review Queue</div>
+      <div class="greet-sub">Approve or send back shared tasks awaiting check</div>
       <div class="box">
-        <h4>Pending Approvals</h4>
-        <div id="approvalList"><div class="empty">No tasks awaiting approval.</div></div>
+        <h4>Awaiting Review</h4>
+        <div id="approvalList"><div class="empty">Nothing waiting for review.</div></div>
       </div>
       <div class="box">
-        <div class="empty">Reminders &amp; timer (Phase 3), GPS geofence map (Phase 4), calls/customers (Phase 5), and weekly rewards (Phase 6) follow in upcoming phases.</div>
+        <div class="empty">Reminders &amp; timer (Phase 3), spot check-ins (Phase 4), contacts/call notes (Phase 5), and weekly rewards (Phase 6) come next.</div>
       </div>
     </div>
   </div>
@@ -324,7 +324,7 @@ body{background:var(--bg);color:var(--txt);min-height:100dvh}
 <div class="toast" id="toast"></div>
 
 <script>
-const API_DEFAULT = "https://script.google.com/macros/s/AKfycbwJw2OH6TdQlFKb31fzwSR6JmgZoYWytCsgy6zpfT2n2OOX4LV6DoWVVlCtSsTh3zov/exec";
+const API_DEFAULT = "https://script.google.com/macros/s/AKfycbydL7GDwkOZdo9bgzBfVf6T3yaHuvMOV0sYFSxZdnvt3ZNfAZdjf_c3Wx8-sUVwIJhj/exec";
 let API = "";
 try{ API = localStorage.getItem('spmm_api') || API_DEFAULT; }catch(e){ API = API_DEFAULT; }
 
@@ -350,16 +350,16 @@ function api(p){
   return fetch(API,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(p)})
     .then(function(r){ return r.json(); })
     .then(function(d){ hideLoader(); return d; })
-    .catch(function(e){ hideLoader(); toast('Network error — check connection','err'); throw e; });
+    .catch(function(e){ hideLoader(); toast('Connection error — check network','err'); throw e; });
 }
 
 function badUrl(){
   const b=$('urlbar'); b.className='urlbar show';
-  b.innerHTML='⚠️ App not connected to server. <a onclick="askUrl()">Set URL</a>';
+  b.innerHTML='⚠️ Backend URL not set. <a onclick="askUrl()">Set URL</a>';
 }
 function okUrl(){
   const b=$('urlbar'); b.className='urlbar ok show';
-  b.innerHTML='✅ Connected';
+  b.innerHTML='✅ Synced';
   setTimeout(function(){ b.classList.remove('show'); },1800);
 }
 function askUrl(){
@@ -370,21 +370,19 @@ function askUrl(){
 
 function modalConfirm(o){
   $('modalIc').textContent=o.icon||'⚠️';
-  $('modalTitle').textContent=o.title||'Are you sure?';
+  $('modalTitle').textContent=o.title||'Confirm?';
   $('modalMsg').textContent=o.message||'';
   $('modalExtra').innerHTML=o.extraHtml||'';
   const acts=$('modalActs'); acts.innerHTML='';
   const cancel=document.createElement('button'); cancel.className='btn ghost'; cancel.textContent=o.cancelText||'Cancel'; cancel.onclick=closeModal;
   const ok=document.createElement('button'); ok.className='btn'+(o.danger?' danger':''); ok.textContent=o.confirmText||'Confirm';
   ok.onclick=function(){
-    const payload = o.getPayload ? o.getPayload() : null;
     closeModal();
-    if(o.onConfirm) o.onConfirm(payload);
+    if(o.onConfirm) o.onConfirm();
   };
   if(o.onConfirm){ acts.appendChild(cancel); acts.appendChild(ok); } else { acts.appendChild(ok); }
   $('modal').classList.add('show');
 }
-function modalAlert(m,t,i){ modalConfirm({title:t||'Notice',message:m,icon:i||'ℹ️',confirmText:'OK'}); }
 function closeModal(){ $('modal').classList.remove('show'); $('modalExtra').innerHTML=''; }
 function toast(msg,type){ const t=$('toast'); t.textContent=msg; t.className='toast show '+(type||''); setTimeout(function(){t.className='toast '+(type||'');},3200); }
 
@@ -395,15 +393,15 @@ function doLogin(){
   if(!userId||!pin){ toast('Enter User ID and PIN','err'); return; }
   const b=$('btnLogin'); b.disabled=true; b.innerHTML='<span class="spin"></span>';
   api({action:'login',userId:userId,pin:pin}).then(function(d){
-    b.disabled=false; b.innerHTML='Sign In ⚡';
-    if(!d.ok){ toast(d.err||'Login failed','err'); return; }
+    b.disabled=false; b.innerHTML='Enter Pulse ⚡';
+    if(!d.ok){ toast(d.err||'Could not sign in','err'); return; }
     SESSION.token=d.token; SESSION.user=d.user; tSet(d.token);
     enterApp();
-  }).catch(function(){ b.disabled=false; b.innerHTML='Sign In ⚡'; });
+  }).catch(function(){ b.disabled=false; b.innerHTML='Enter Pulse ⚡'; });
 }
 function doLogout(){
-  modalConfirm({title:'Sign out?',message:'You will need your PIN to sign back in.',icon:'👋',
-    confirmText:'Sign Out',danger:true,onConfirm:function(){
+  modalConfirm({title:'Lock session?',message:'You will need your PIN to unlock again.',icon:'🔒',
+    confirmText:'Lock',danger:true,onConfirm:function(){
       api({action:'logout',token:SESSION.token}).catch(function(){});
       tClr(); SESSION={token:'',user:null};
       $('appView').style.display='none'; $('authView').style.display='flex';
@@ -411,21 +409,22 @@ function doLogout(){
     }});
 }
 
-function isAdminUser(){
-  return SESSION.user && String(SESSION.user.role||'').toLowerCase()==='admin';
+function isLeadUser(){
+  const r = SESSION.user && String(SESSION.user.role||'').toLowerCase();
+  return r === 'owner' || r === 'admin';
 }
 
 function enterApp(){
   const u=SESSION.user;
   $('authView').style.display='none'; $('appView').style.display='block';
   $('uName').textContent=u.name; $('uRole').textContent=u.role;
-  $('uAv').textContent=(u.name||'U').charAt(0).toUpperCase();
-  $('profMeta').textContent=u.empId+' · '+u.dept+' · joined '+u.joined;
+  $('uAv').textContent=(u.name||'P').charAt(0).toUpperCase();
+  $('profMeta').textContent='@'+u.handle+' · '+u.tag+' · since '+u.joined;
 
-  const admin = isAdminUser();
-  $('assignWrap').style.display = admin ? 'block' : 'none';
-  $('fScope').style.display = admin ? 'inline-block' : 'none';
-  $('createBoxTitle').textContent = admin ? 'Create or Assign Task' : 'Create Task';
+  const lead = isLeadUser();
+  $('assignWrap').style.display = lead ? 'block' : 'none';
+  $('fScope').style.display = lead ? 'inline-block' : 'none';
+  $('createBoxTitle').textContent = lead ? 'New Task (Personal or Shared)' : 'New Task';
 
   if(!$('tDueDate').value){
     const d = new Date();
@@ -434,12 +433,13 @@ function enterApp(){
 
   buildNav(u.role);
   loadDashboard();
-  if(admin) loadUsersForAssign();
+  if(lead) loadUsersForAssign();
 }
 
 function buildNav(role){
   const items=[['dash','Dashboard'],['tasks','Tasks'],['profile','Profile']];
-  if(String(role).toLowerCase()==='admin') items.push(['admin','Admin']);
+  const r = String(role||'').toLowerCase();
+  if(r === 'owner' || r === 'admin') items.push(['review','Review']);
   const nav=$('nav'); nav.innerHTML='';
   items.forEach(function(it,i){
     const btn=document.createElement('button');
@@ -455,22 +455,22 @@ function go(pg,btn){
   document.querySelectorAll('.nav button').forEach(function(b){ b.classList.remove('active'); });
   if(btn) btn.classList.add('active');
   if(pg==='dash') loadDashboard();
-  if(pg==='tasks'){ loadTasks(); if(isAdminUser() && !USERS_CACHE.length) loadUsersForAssign(); }
-  if(pg==='admin'){ loadTasks(); }
+  if(pg==='tasks'){ loadTasks(); if(isLeadUser() && !USERS_CACHE.length) loadUsersForAssign(); }
+  if(pg==='review'){ loadTasks(); }
 }
 
 function loadDashboard(){
   api({action:'dashboard',token:SESSION.token}).then(function(d){
     if(d.err==='AUTH'){ forceLogout(); return; }
     if(!d.ok) return;
-    $('greet').textContent='Hello, '+esc(d.greetName)+' 👋';
+    $('greet').textContent='Hey, '+esc(d.greetName)+' 👋';
     $('greetSub').textContent=d.date+'  ·  '+(d.serverTs||'').split(' ')[1];
     $('sTotal').textContent=d.today.total; $('sDone').textContent=d.today.completed;
     $('sPend').textContent=d.today.pending; $('sOver').textContent=d.today.overdue;
     const ring=$('ring'); ring.style.setProperty('--p',d.today.pct); $('ringPv').textContent=d.today.pct+'%';
 
     const rl=$('remList');
-    if(!d.reminders.length){ rl.innerHTML='<div class="empty">All clear — nothing scheduled today. 🎉</div>'; }
+    if(!d.reminders.length){ rl.innerHTML='<div class="empty">All clear for today. 🎉</div>'; }
     else{ rl.innerHTML=d.reminders.map(function(r){
       return '<div class="rem"><div class="t">'+esc(r.time||'--')+'</div><div>'+esc(r.title)+'</div></div>'; }).join(''); }
 
@@ -490,7 +490,7 @@ function loadUsersForAssign(){
     const box = $('assigneeList');
     if(!USERS_CACHE.length){ box.innerHTML='<div class="empty">No active users</div>'; return; }
     box.innerHTML = USERS_CACHE.map(function(u){
-      return '<label class="chk-row"><input type="checkbox" class="asg-chk" value="'+esc(u.userId)+'"><span>'+esc(u.name)+' ('+esc(u.userId)+')</span></label>';
+      return '<label class="chk-row"><input type="checkbox" class="asg-chk" value="'+esc(u.userId)+'"><span>'+esc(u.name)+' (@'+esc(u.userId)+')</span></label>';
     }).join('');
   }).catch(function(){});
 }
@@ -511,7 +511,7 @@ function doCreateTask(){
   const b = $('btnCreateTask');
   b.disabled = true; b.innerHTML = '<span class="spin"></span>';
   api({action:'createTask',token:SESSION.token,payload:payload}).then(function(d){
-    b.disabled = false; b.innerHTML = 'Add Task ➕';
+    b.disabled = false; b.innerHTML = 'Create Task ➕';
     if(d.err==='AUTH'){ forceLogout(); return; }
     if(!d.ok){ toast(d.err||'Could not create task','err'); return; }
     $('tTitle').value = '';
@@ -519,17 +519,17 @@ function doCreateTask(){
     $('tDueTime').value = '';
     $('tReqProof').checked = false;
     document.querySelectorAll('.asg-chk').forEach(function(c){ c.checked = false; });
-    toast('Task created ✅','ok');
+    toast('Task added ✅','ok');
     loadTasks();
     loadDashboard();
-  }).catch(function(){ b.disabled = false; b.innerHTML = 'Add Task ➕'; });
+  }).catch(function(){ b.disabled = false; b.innerHTML = 'Create Task ➕'; });
 }
 
 function loadTasks(){
   const filter = {
     status: $('fStatus') ? $('fStatus').value : 'ALL',
     source: $('fSource') ? $('fSource').value : 'ALL',
-    scope: (isAdminUser() && $('fScope')) ? $('fScope').value : 'mine'
+    scope: (isLeadUser() && $('fScope')) ? $('fScope').value : 'mine'
   };
   api({action:'listTasks',token:SESSION.token,filter:filter}).then(function(d){
     if(d.err==='AUTH'){ forceLogout(); return; }
@@ -551,18 +551,18 @@ function renderTasks(){
 
   const wrap = $('taskList');
   if(!list.length){
-    wrap.innerHTML = '<div class="empty">No matching tasks found.</div>';
+    wrap.innerHTML = '<div class="empty">No matching tasks yet.</div>';
     return;
   }
 
   wrap.innerHTML = list.map(function(t){
     const stCls = 'st-' + String(t.status||'Pending').replace(/[^A-Za-z0-9 ]/g,'');
-    const isLocked = Boolean(t.approvedLocked) && !isAdminUser();
+    const isLocked = Boolean(t.approvedLocked) && !isLeadUser();
     const canEdit = !isLocked && t.status !== 'Cancelled';
 
     let assignInfo = '';
     if(Array.isArray(t.assignees) && t.assignees.length){
-      assignInfo = '<span>Assigned: '+esc(t.assignees.map(function(a){return a.name;}).join(', '))+'</span>';
+      assignInfo = '<span>With: '+esc(t.assignees.map(function(a){return a.name;}).join(', '))+'</span>';
     }
 
     let actionButtons = '';
@@ -577,9 +577,9 @@ function renderTasks(){
         actionButtons += '<button class="btn ghost sm" onclick="quickStatus(\''+esc(t.taskId)+'\',\'Cancelled\')">Cancel</button>';
       }
     }
-    if(isAdminUser() && t.status === 'Awaiting Approval'){
+    if(isLeadUser() && t.status === 'Awaiting Approval'){
       actionButtons += '<button class="btn okbtn sm" onclick="doReview(\''+esc(t.taskId)+'\',\'approve\')">Approve</button>';
-      actionButtons += '<button class="btn danger sm" onclick="openRejectModal(\''+esc(t.taskId)+'\')">Reject</button>';
+      actionButtons += '<button class="btn danger sm" onclick="openRejectModal(\''+esc(t.taskId)+'\')">Return</button>';
     }
 
     return '<div class="task-item">' +
@@ -600,7 +600,7 @@ function renderTasks(){
       (t.description ? '<div class="task-desc">'+esc(t.description)+'</div>' : '') +
       (t.proofNote ? '<div class="task-desc" style="color:var(--muted)">Proof note: '+esc(t.proofNote)+'</div>' : '') +
       (t.proofPhoto ? '<img class="proof-preview" src="'+esc(t.proofPhoto)+'" alt="Task proof">' : '') +
-      (t.reviewReason ? '<div class="reject-note">Rejected: '+esc(t.reviewReason)+'</div>' : '') +
+      (t.reviewReason ? '<div class="reject-note">Returned: '+esc(t.reviewReason)+'</div>' : '') +
       (actionButtons ? '<div class="task-acts">'+actionButtons+'</div>' : '') +
     '</div>';
   }).join('');
@@ -610,7 +610,7 @@ function quickStatus(taskId, status){
   api({action:'updateTaskStatus',token:SESSION.token,payload:{taskId:taskId,status:status}}).then(function(d){
     if(d.err==='AUTH'){ forceLogout(); return; }
     if(!d.ok){ toast(d.err||'Update failed','err'); return; }
-    toast('Status updated: '+d.status,'ok');
+    toast('Status: '+d.status,'ok');
     loadTasks();
     loadDashboard();
   }).catch(function(){});
@@ -619,19 +619,19 @@ function quickStatus(taskId, status){
 function openCompleteModal(taskId){
   const t = TASKS_CACHE.find(function(x){ return x.taskId === taskId; });
   const extra =
-    '<div class="field"><label>Completion Note'+(t && t.requireProof?' (Required)':' (Optional)')+'</label>' +
-      '<input id="mProofNote" placeholder="Summary of completed work"></div>' +
-    '<div class="field"><label>Proof Photo (Optional)</label>' +
+    '<div class="field"><label>Proof Note'+(t && t.requireProof?' (Required)':' (Optional)')+'</label>' +
+      '<input id="mProofNote" placeholder="What got done"></div>' +
+    '<div class="field"><label>Photo (Optional)</label>' +
       '<input id="mProofFile" type="file" accept="image/*" capture="environment"></div>' +
-    '<div class="field"><label>GPS Tag (Optional)</label>' +
-      '<button type="button" class="btn ghost sm" id="mBtnGps" onclick="captureModalGps()">Capture Current GPS 📍</button>' +
-      '<div id="mGpsStatus" style="font-size:12px;color:var(--muted);margin-top:6px">No GPS captured</div></div>';
+    '<div class="field"><label>Location Tag (Optional)</label>' +
+      '<button type="button" class="btn ghost sm" id="mBtnGps" onclick="captureModalGps()">Tag Spot 📍</button>' +
+      '<div id="mGpsStatus" style="font-size:12px;color:var(--muted);margin-top:6px">No location tagged</div></div>';
 
   modalConfirm({
     icon: '✅',
     title: 'Complete Task',
     message: t ? t.title : taskId,
-    confirmText: 'Submit Completion',
+    confirmText: 'Save Completion',
     extraHtml: extra,
     onConfirm: function(){
       const note = ($('mProofNote') ? $('mProofNote').value.trim() : '');
@@ -657,7 +657,7 @@ function openCompleteModal(taskId){
         }).then(function(d){
           if(d.err==='AUTH'){ forceLogout(); return; }
           if(!d.ok){ toast(d.err||'Could not complete task','err'); return; }
-          toast('Task marked as '+d.status,'ok');
+          toast('Task '+d.status,'ok');
           loadTasks();
           loadDashboard();
         }).catch(function(){});
@@ -673,17 +673,17 @@ function openCompleteModal(taskId){
 }
 
 function captureModalGps(){
-  if(!navigator.geolocation){ toast('Geolocation not supported','err'); return; }
+  if(!navigator.geolocation){ toast('Geolocation unavailable','err'); return; }
   const st = $('mGpsStatus');
-  if(st) st.textContent = 'Fetching GPS…';
+  if(st) st.textContent = 'Getting spot…';
   navigator.geolocation.getCurrentPosition(function(pos){
     if(!st) return;
     st.dataset.lat = String(pos.coords.latitude);
     st.dataset.lng = String(pos.coords.longitude);
     st.dataset.acc = String(Math.round(pos.coords.accuracy || 0));
-    st.textContent = 'GPS: '+pos.coords.latitude.toFixed(5)+', '+pos.coords.longitude.toFixed(5)+' (±'+st.dataset.acc+'m)';
+    st.textContent = 'Spot: '+pos.coords.latitude.toFixed(5)+', '+pos.coords.longitude.toFixed(5)+' (±'+st.dataset.acc+'m)';
   }, function(){
-    if(st) st.textContent = 'GPS permission denied or unavailable';
+    if(st) st.textContent = 'Location access declined or unavailable';
   }, {enableHighAccuracy:true, timeout:10000});
 }
 
@@ -710,17 +710,17 @@ function compressImageFile_(file, cb){
 }
 
 function openRejectModal(taskId){
-  const extra = '<div class="field"><label>Rejection Reason (Required)</label><input id="mRejectReason" placeholder="Explain what needs correction"></div>';
+  const extra = '<div class="field"><label>Note for Return (Required)</label><input id="mRejectReason" placeholder="What needs another pass"></div>';
   modalConfirm({
     icon: '↩️',
-    title: 'Reject Task Completion',
+    title: 'Return Task',
     message: 'Task ID: ' + taskId,
-    confirmText: 'Reject Task',
+    confirmText: 'Return Task',
     danger: true,
     extraHtml: extra,
     onConfirm: function(){
       const reason = $('mRejectReason') ? $('mRejectReason').value.trim() : '';
-      if(!reason){ toast('Rejection reason is required','err'); return; }
+      if(!reason){ toast('Enter a note before returning','err'); return; }
       doReview(taskId, 'reject', reason);
     }
   });
@@ -734,7 +734,7 @@ function doReview(taskId, decision, reason){
   }).then(function(d){
     if(d.err==='AUTH'){ forceLogout(); return; }
     if(!d.ok){ toast(d.err||'Review failed','err'); return; }
-    toast(decision === 'approve' ? 'Task approved ✅' : 'Task rejected','ok');
+    toast(decision === 'approve' ? 'Approved ✅' : 'Returned', 'ok');
     loadTasks();
     loadDashboard();
   }).catch(function(){});
@@ -745,7 +745,7 @@ function renderApprovals(){
   if(!box) return;
   const pending = TASKS_CACHE.filter(function(t){ return t.status === 'Awaiting Approval'; });
   if(!pending.length){
-    box.innerHTML = '<div class="empty">No tasks awaiting approval.</div>';
+    box.innerHTML = '<div class="empty">Nothing waiting for review.</div>';
     return;
   }
   box.innerHTML = pending.map(function(t){
@@ -755,7 +755,7 @@ function renderApprovals(){
       (t.proofNote ? '<div class="task-desc">Proof: '+esc(t.proofNote)+'</div>' : '') +
       '<div class="task-acts">' +
         '<button class="btn okbtn sm" onclick="doReview(\''+esc(t.taskId)+'\',\'approve\')">Approve</button>' +
-        '<button class="btn danger sm" onclick="openRejectModal(\''+esc(t.taskId)+'\')">Reject</button>' +
+        '<button class="btn danger sm" onclick="openRejectModal(\''+esc(t.taskId)+'\')">Return</button>' +
       '</div>' +
     '</div>';
   }).join('');
@@ -763,7 +763,7 @@ function renderApprovals(){
 
 function doChangePin(){
   const oldPin=$('pOld').value.trim(), newPin=$('pNew').value.trim();
-  if(!oldPin||!newPin){ toast('Fill both fields','err'); return; }
+  if(!oldPin||!newPin){ toast('Fill both PIN fields','err'); return; }
   api({action:'changePin',token:SESSION.token,oldPin:oldPin,newPin:newPin}).then(function(d){
     if(d.err==='AUTH'){ forceLogout(); return; }
     if(!d.ok){ toast(d.err||'Failed','err'); return; }
