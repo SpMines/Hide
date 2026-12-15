@@ -4,11 +4,16 @@ import android.Manifest;
 import android.annotation.SuppressLint;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.database.Cursor;
 import android.graphics.Color;
+import android.location.Location;
+import android.location.LocationManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.provider.CallLog;
 import android.webkit.GeolocationPermissions;
+import android.webkit.JavascriptInterface;
 import android.webkit.PermissionRequest;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
@@ -23,8 +28,14 @@ import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.content.ContextCompat;
 
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.text.SimpleDateFormat;
 import java.util.ArrayList;
+import java.util.Date;
 import java.util.List;
+import java.util.Locale;
 
 public class MainActivity extends AppCompatActivity {
 
@@ -49,7 +60,7 @@ public class MainActivity extends AppCompatActivity {
                 filePathCallback = null;
             });
 
-    @SuppressLint("SetJavaScriptEnabled")
+    @SuppressLint({"SetJavaScriptEnabled", "AddJavascriptInterface"})
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -72,6 +83,8 @@ public class MainActivity extends AppCompatActivity {
         settings.setAllowContentAccess(true);
         settings.setMediaPlaybackRequiresUserGesture(false);
         settings.setCacheMode(WebSettings.LOAD_DEFAULT);
+
+        webView.addJavascriptInterface(new PulseBridge(), "PulseNative");
 
         webView.setWebViewClient(new WebViewClient() {
             @Override
@@ -133,7 +146,9 @@ public class MainActivity extends AppCompatActivity {
         String[] perms = new String[]{
                 Manifest.permission.CAMERA,
                 Manifest.permission.ACCESS_FINE_LOCATION,
-                Manifest.permission.ACCESS_COARSE_LOCATION
+                Manifest.permission.ACCESS_COARSE_LOCATION,
+                Manifest.permission.READ_CALL_LOG,
+                Manifest.permission.READ_CONTACTS
         };
         for (String p : perms) {
             if (ContextCompat.checkSelfPermission(this, p) != PackageManager.PERMISSION_GRANTED) {
@@ -147,6 +162,115 @@ public class MainActivity extends AppCompatActivity {
         }
         if (!needed.isEmpty()) {
             permissionLauncher.launch(needed.toArray(new String[0]));
+        }
+    }
+
+    public class PulseBridge {
+
+        @JavascriptInterface
+        public String getDeviceLocation() {
+            JSONObject res = new JSONObject();
+            try {
+                boolean fine = ContextCompat.checkSelfPermission(MainActivity.this, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED;
+                boolean coarse = ContextCompat.checkSelfPermission(MainActivity.this, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED;
+                if (!fine && !coarse) {
+                    res.put("ok", false);
+                    res.put("err", "Location permission not granted");
+                    return res.toString();
+                }
+                LocationManager lm = (LocationManager) getSystemService(LOCATION_SERVICE);
+                Location best = null;
+                if (lm != null) {
+                    for (String provider : lm.getProviders(true)) {
+                        @SuppressLint("MissingPermission")
+                        Location loc = lm.getLastKnownLocation(provider);
+                        if (loc != null && (best == null || loc.getAccuracy() < best.getAccuracy())) {
+                            best = loc;
+                        }
+                    }
+                }
+                if (best == null) {
+                    res.put("ok", false);
+                    res.put("err", "GPS fix unavailable — turn on Location");
+                    return res.toString();
+                }
+                res.put("ok", true);
+                res.put("lat", best.getLatitude());
+                res.put("lng", best.getLongitude());
+                res.put("accuracyM", Math.round(best.getAccuracy()));
+            } catch (Exception e) {
+                try {
+                    res.put("ok", false);
+                    res.put("err", e.getMessage());
+                } catch (Exception ignored) {}
+            }
+            return res.toString();
+        }
+
+        @JavascriptInterface
+        public String getLastCallLogs(int limit) {
+            JSONObject res = new JSONObject();
+            try {
+                if (ContextCompat.checkSelfPermission(MainActivity.this, Manifest.permission.READ_CALL_LOG) != PackageManager.PERMISSION_GRANTED) {
+                    res.put("ok", false);
+                    res.put("err", "Call log permission not granted");
+                    return res.toString();
+                }
+                int max = limit > 0 ? limit : 5;
+                JSONArray arr = new JSONArray();
+                String[] projection = new String[]{
+                        CallLog.Calls.NUMBER,
+                        CallLog.Calls.CACHED_NAME,
+                        CallLog.Calls.TYPE,
+                        CallLog.Calls.DATE,
+                        CallLog.Calls.DURATION
+                };
+                Cursor cursor = getContentResolver().query(
+                        CallLog.Calls.CONTENT_URI,
+                        projection,
+                        null,
+                        null,
+                        CallLog.Calls.DATE + " DESC"
+                );
+                if (cursor != null) {
+                    SimpleDateFormat sdf = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault());
+                    int count = 0;
+                    while (cursor.moveToNext() && count < max) {
+                        String number = cursor.getString(0);
+                        String name = cursor.getString(1);
+                        int typeCode = cursor.getInt(2);
+                        long dateMs = cursor.getLong(3);
+                        long durationSec = cursor.getLong(4);
+
+                        String direction = "Unknown";
+                        if (typeCode == CallLog.Calls.INCOMING_TYPE) direction = "Incoming";
+                        else if (typeCode == CallLog.Calls.OUTGOING_TYPE) direction = "Outgoing";
+                        else if (typeCode == CallLog.Calls.MISSED_TYPE) direction = "Missed";
+                        else if (typeCode == CallLog.Calls.REJECTED_TYPE) direction = "Rejected";
+
+                        double mins = Math.round((durationSec / 60.0) * 100.0) / 100.0;
+
+                        JSONObject item = new JSONObject();
+                        item.put("phone", number != null ? number : "");
+                        item.put("contactName", name != null ? name : "Unknown");
+                        item.put("direction", direction);
+                        item.put("durationSec", durationSec);
+                        item.put("durationMin", mins);
+                        item.put("loggedAt", sdf.format(new Date(dateMs)));
+                        arr.put(item);
+                        count++;
+                    }
+                    cursor.close();
+                }
+                res.put("ok", true);
+                res.put("calls", arr);
+            } catch (Exception e) {
+                try {
+                    res.put("ok", false);
+                    res.put("err", e.getMessage());
+                } catch (Exception ignored) {}
+            }
+            return res.toString();
         }
     }
 }
