@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#070710">
-<title>SPMM Connect</title>
+<title>Pulse</title>
 <link rel="manifest" href="manifest.json">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -49,12 +49,14 @@ body{background:var(--bg);color:var(--txt);min-height:100dvh}
 .field{margin-bottom:14px}
 .field label{display:block;font-size:12.5px;color:var(--muted);margin-bottom:7px}
 .field input,.field select,.field textarea{width:100%;padding:12px 14px;border-radius:12px;background:var(--inp);border:1px solid var(--brd);color:var(--txt);font-size:16px;outline:none;transition:.2s;font-family:'Jost'}
+.field select option{background:#121220;color:var(--txt)}
 .field textarea{resize:vertical;min-height:78px}
-.field input::placeholder{color:#5d6379}
+.field input::placeholder,.field textarea::placeholder{color:#5d6379}
 .field input:focus,.field select:focus,.field textarea:focus{border-color:var(--accent);box-shadow:0 0 0 3px rgba(108,92,231,.18);background:rgba(255,255,255,.06)}
 .field .eye{position:relative}
 .field .eye span{position:absolute;right:12px;top:50%;transform:translateY(-50%);cursor:pointer;font-size:16px;color:var(--muted)}
 .row2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.row3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px}
 
 .btn{width:100%;padding:13px;border:none;border-radius:12px;cursor:pointer;font-family:'Jost';font-size:15px;font-weight:600;color:#fff;background:linear-gradient(135deg,var(--accent),var(--accent2));transition:.2s;box-shadow:0 12px 30px rgba(108,92,231,.4);display:flex;align-items:center;justify-content:center;gap:8px}
 .btn:hover{transform:translateY(-2px);box-shadow:0 16px 38px rgba(108,92,231,.5)}
@@ -62,6 +64,7 @@ body{background:var(--bg);color:var(--txt);min-height:100dvh}
 .btn.ghost{background:transparent;border:1px solid var(--brd);box-shadow:none;color:var(--txt)}
 .btn.ghost:hover{background:var(--inp);box-shadow:none;transform:none}
 .btn.sm{width:auto;padding:8px 14px;font-size:13px;border-radius:9px;box-shadow:none}
+.btn.okbtn{background:linear-gradient(135deg,#20b47c,#37d399);box-shadow:none}
 .btn.danger{background:linear-gradient(135deg,#ff5d6c,#ff3b6b);box-shadow:0 12px 30px rgba(255,93,108,.4)}
 .spin{width:15px;height:15px;border:2px solid rgba(255,255,255,.4);border-top-color:#fff;border-radius:50%;animation:sp .7s linear infinite;display:inline-block}
 @keyframes sp{to{transform:rotate(360deg)}}
@@ -101,6 +104,29 @@ body{background:var(--bg);color:var(--txt);min-height:100dvh}
 .unlock{background:rgba(55,211,153,.12);border:1px solid rgba(55,211,153,.4);color:#7fe9c0}
 .rewardcard{border-radius:16px;padding:16px 18px;display:flex;align-items:center;justify-content:space-between;font-weight:600}
 
+/* tasks */
+.filterbar{display:flex;flex-wrap:wrap;gap:10px;margin-bottom:16px;align-items:center}
+.filterbar input,.filterbar select{padding:9px 12px;border-radius:11px;background:var(--inp);border:1px solid var(--brd);color:var(--txt);font-size:14px;outline:none}
+.task-item{background:rgba(255,255,255,.03);border:1px solid var(--brd);border-radius:15px;padding:15px;margin-bottom:12px}
+.task-top{display:flex;align-items:flex-start;justify-content:space-between;gap:10px}
+.task-title{font-size:15.5px;font-weight:600}
+.task-meta{font-size:12px;color:var(--muted);margin-top:4px;display:flex;flex-wrap:wrap;gap:10px}
+.task-desc{font-size:13px;color:#cfd4e6;margin-top:8px;line-height:1.45}
+.task-acts{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px;align-items:center}
+.pill{display:inline-flex;align-items:center;padding:3px 10px;border-radius:20px;font-size:11.5px;font-weight:600;border:1px solid transparent}
+.st-Pending{background:rgba(255,181,71,.14);border-color:rgba(255,181,71,.4);color:#ffd180}
+.st-In\ Progress{background:rgba(70,181,255,.14);border-color:rgba(70,181,255,.4);color:#8ad2ff}
+.st-Completed{background:rgba(55,211,153,.14);border-color:rgba(55,211,153,.4);color:#7fe9c0}
+.st-Overdue{background:rgba(255,93,108,.15);border-color:rgba(255,93,108,.45);color:#ff9aa4}
+.st-Awaiting\ Approval{background:rgba(162,155,254,.16);border-color:rgba(162,155,254,.45);color:#c3beff}
+.st-Cancelled{background:rgba(255,255,255,.07);border-color:var(--brd);color:var(--muted)}
+.src-pill{background:rgba(108,92,231,.18);border-color:rgba(108,92,231,.4);color:#c7c1ff}
+.reject-note{margin-top:8px;padding:8px 11px;border-radius:10px;background:rgba(255,93,108,.12);border:1px solid rgba(255,93,108,.35);color:#ff9aa4;font-size:12.5px}
+.proof-preview{margin-top:8px;max-height:130px;border-radius:10px;border:1px solid var(--brd)}
+.assignee-box{max-height:150px;overflow-y:auto;border:1px solid var(--brd);border-radius:12px;padding:10px;background:var(--inp)}
+.chk-row{display:flex;align-items:center;gap:8px;padding:5px 2px;font-size:13.5px}
+.chk-row input{width:auto;accent-color:var(--accent)}
+
 /* loader / modal / toast */
 .faceLoader{position:fixed;inset:0;z-index:9999;display:none;align-items:center;justify-content:center;background:rgba(7,7,16,.55);backdrop-filter:blur(9px);-webkit-backdrop-filter:blur(9px)}
 .faceLoader.show{display:flex;animation:flFade .2s ease}
@@ -110,10 +136,10 @@ body{background:var(--bg);color:var(--txt);min-height:100dvh}
 .modal{position:fixed;inset:0;z-index:9998;display:none;align-items:center;justify-content:center;background:rgba(7,7,16,.6);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);padding:20px}
 .modal.show{display:flex;animation:flFade .2s ease}
 @keyframes flPop{from{transform:scale(.82);opacity:0}to{transform:scale(1);opacity:1}}
-.modal-card{width:min(380px,100%);background:rgba(20,20,32,.94);border:1px solid var(--brd);border-radius:20px;padding:26px 24px;text-align:center;box-shadow:0 24px 70px rgba(0,0,0,.6);animation:flPop .28s cubic-bezier(.2,.85,.3,1.25)}
-.modal-ic{font-size:34px;margin-bottom:10px}
-.modal-title{font-size:18px;font-weight:600;margin-bottom:8px}
-.modal-msg{font-size:13.5px;color:var(--muted);line-height:1.5;margin-bottom:22px}
+.modal-card{width:min(440px,100%);background:rgba(20,20,32,.96);border:1px solid var(--brd);border-radius:20px;padding:24px;text-align:left;box-shadow:0 24px 70px rgba(0,0,0,.6);animation:flPop .28s cubic-bezier(.2,.85,.3,1.25)}
+.modal-ic{font-size:30px;margin-bottom:8px;text-align:center}
+.modal-title{font-size:18px;font-weight:600;margin-bottom:8px;text-align:center}
+.modal-msg{font-size:13.5px;color:var(--muted);line-height:1.5;margin-bottom:18px;text-align:center}
 .modal-acts{display:flex;gap:10px}
 .modal-acts .btn{margin-top:0}
 .toast{position:fixed;bottom:22px;left:50%;transform:translateX(-50%) translateY(20px);background:#16161f;border:1px solid var(--brd);padding:13px 20px;border-radius:12px;font-size:13.5px;z-index:10001;opacity:0;transition:.3s;box-shadow:0 12px 30px rgba(0,0,0,.5);max-width:90vw}
@@ -125,8 +151,9 @@ body{background:var(--bg);color:var(--txt);min-height:100dvh}
   .shell{flex-direction:column;border-radius:18px}
   .brand{border-right:none;border-bottom:1px solid var(--brd);padding:30px 26px}
   .form{padding:30px 26px}
-  .row2{grid-template-columns:1fr}
+  .row2,.row3{grid-template-columns:1fr}
   .brand .feat:nth-child(n+4){display:none}
+  .ring-wrap{flex-direction:column;align-items:flex-start}
 }
 </style>
 </head>
@@ -139,18 +166,18 @@ body{background:var(--bg);color:var(--txt);min-height:100dvh}
 <div id="authView">
   <div class="shell">
     <div class="brand">
-      <div class="logo"><div class="dot">SP</div><div><h1>SPMM Connect</h1><div class="tag">Work. Achieve. Earn.</div></div></div>
+      <div class="logo"><div class="dot">PL</div><div><h1>Pulse</h1><div class="tag">Work. Achieve. Earn.</div></div></div>
       <div class="hero">Your work,<br>tracked and rewarded.</div>
       <div class="sub">Tasks, field visits and weekly rewards — all in one place.</div>
       <div class="feat"><div class="ic">✅</div><div><div class="ft">Smart Tasks</div><div class="fs">Assigned and self-created, in one list</div></div></div>
       <div class="feat"><div class="ic">📍</div><div><div class="ft">Field Visits</div><div class="fs">GPS check-ins with geofence verify</div></div></div>
-      <div class="feat"><div class="ic">⏱️</div><div><div class="ft">Reminders & Timer</div><div class="fs">Never miss a deadline again</div></div></div>
+      <div class="feat"><div class="ic">⏱️</div><div><div class="ft">Reminders &amp; Timer</div><div class="fs">Never miss a deadline again</div></div></div>
       <div class="feat"><div class="ic">🎁</div><div><div class="ft">Weekly Rewards</div><div class="fs">Hit 80% → unlock your reward</div></div></div>
     </div>
     <div class="form">
       <div class="welcome">Welcome back 👋</div>
       <div class="wsub">Sign in with your User ID and PIN.</div>
-      <div class="field"><label>User ID</label><input id="inUser" autocomplete="username" placeholder="e.g. rahul"></div>
+      <div class="field"><label>User ID</label><input id="inUser" autocomplete="username" placeholder="e.g. admin"></div>
       <div class="field"><label>PIN</label><div class="eye">
         <input id="inPin" type="password" inputmode="numeric" autocomplete="current-password" placeholder="••••">
         <span onclick="togglePin()" id="eyeIc">👁</span></div></div>
@@ -162,7 +189,7 @@ body{background:var(--bg);color:var(--txt);min-height:100dvh}
 <!-- ============ APP ============ -->
 <div id="appView">
   <div class="topbar">
-    <div class="logo"><div class="dot">SP</div><div><h1 style="font-size:16px">SPMM Connect</h1></div></div>
+    <div class="logo"><div class="dot">PL</div><div><h1 style="font-size:16px">Pulse</h1></div></div>
     <div class="userchip">
       <div class="av" id="uAv">U</div>
       <div><div class="un" id="uName">User</div><div class="ur" id="uRole">Employee</div></div>
@@ -197,6 +224,64 @@ body{background:var(--bg);color:var(--txt);min-height:100dvh}
       </div>
     </div>
 
+    <!-- TASKS (PHASE 2) -->
+    <div class="page" id="pg-tasks">
+      <div class="greet">Tasks</div>
+      <div class="greet-sub">Create tasks, submit completion proof, and track progress</div>
+
+      <div class="box">
+        <h4 id="createBoxTitle">Create Task</h4>
+        <div class="field"><label>Title</label><input id="tTitle" placeholder="e.g. Daily site inspection"></div>
+        <div class="field"><label>Description</label><textarea id="tDesc" placeholder="Details, checklist, or instructions…"></textarea></div>
+        <div class="row3">
+          <div class="field"><label>Priority</label>
+            <select id="tPriority">
+              <option value="Normal">Normal</option>
+              <option value="High">High</option>
+              <option value="Low">Low</option>
+            </select>
+          </div>
+          <div class="field"><label>Due Date</label><input id="tDueDate" type="date"></div>
+          <div class="field"><label>Due Time</label><input id="tDueTime" type="time"></div>
+        </div>
+        <div class="field">
+          <div class="chk-row"><input type="checkbox" id="tReqProof"><label for="tReqProof" style="margin:0;color:var(--txt)">Require proof (note, photo, or GPS) on completion</label></div>
+        </div>
+        <div class="field" id="assignWrap" style="display:none">
+          <label>Assign To Employees (Admin — leave empty for self)</label>
+          <div class="assignee-box" id="assigneeList"><div class="empty">Loading users…</div></div>
+        </div>
+        <button class="btn" id="btnCreateTask" onclick="doCreateTask()">Add Task ➕</button>
+      </div>
+
+      <div class="box">
+        <h4>Task Queue</h4>
+        <div class="filterbar">
+          <input id="fSearch" placeholder="Search title or ID…" oninput="renderTasks()">
+          <select id="fStatus" onchange="loadTasks()">
+            <option value="ALL">All Statuses</option>
+            <option value="Pending">Pending</option>
+            <option value="In Progress">In Progress</option>
+            <option value="Awaiting Approval">Awaiting Approval</option>
+            <option value="Completed">Completed</option>
+            <option value="Overdue">Overdue</option>
+            <option value="Cancelled">Cancelled</option>
+          </select>
+          <select id="fSource" onchange="loadTasks()">
+            <option value="ALL">All Sources</option>
+            <option value="Self">Self Created</option>
+            <option value="Admin Assigned">Admin Assigned</option>
+          </select>
+          <select id="fScope" style="display:none" onchange="loadTasks()">
+            <option value="mine">My Tasks</option>
+            <option value="all">All Org Tasks</option>
+          </select>
+          <button class="btn ghost sm" onclick="loadTasks()">Refresh ↻</button>
+        </div>
+        <div id="taskList"><div class="empty">Loading tasks…</div></div>
+      </div>
+    </div>
+
     <!-- PROFILE / PIN -->
     <div class="page" id="pg-profile">
       <div class="greet">Profile</div>
@@ -209,38 +294,45 @@ body{background:var(--bg);color:var(--txt);min-height:100dvh}
       </div>
     </div>
 
-    <!-- ADMIN (shell placeholder — Phase 2) -->
+    <!-- ADMIN (Phase 2 approvals queue + roadmap) -->
     <div class="page" id="pg-admin">
       <div class="greet">Admin</div>
-      <div class="greet-sub">Management overview</div>
-      <div class="box"><div class="empty">Admin modules arrive in Phase 2 (employees, task assignment, approvals, map, reports). Phase 1 ships auth + dashboard.</div></div>
+      <div class="greet-sub">Approve or reject submitted tasks with audit trail</div>
+      <div class="box">
+        <h4>Pending Approvals</h4>
+        <div id="approvalList"><div class="empty">No tasks awaiting approval.</div></div>
+      </div>
+      <div class="box">
+        <div class="empty">Reminders &amp; timer (Phase 3), GPS geofence map (Phase 4), calls/customers (Phase 5), and weekly rewards (Phase 6) follow in upcoming phases.</div>
+      </div>
     </div>
   </div>
-  <div class="foot" id="foot">SP Mines &amp; Minerals · SPMM Connect · v1.0.0</div>
+  <div class="foot" id="foot">Pulse · v1.1.0</div>
 </div>
 
 <!-- overlays -->
-<div class="faceLoader" id="faceLoader"><div class="loading-text">SPMM Connect</div></div>
+<div class="faceLoader" id="faceLoader"><div class="loading-text">Pulse</div></div>
 <div class="modal" id="modal" onclick="if(event.target===this)closeModal()">
   <div class="modal-card">
     <div class="modal-ic" id="modalIc">⚠️</div>
     <div class="modal-title" id="modalTitle"></div>
     <div class="modal-msg" id="modalMsg"></div>
+    <div id="modalExtra"></div>
     <div class="modal-acts" id="modalActs"></div>
   </div>
 </div>
 <div class="toast" id="toast"></div>
 
 <script>
-/* ===== CONFIG: paste your GAS /exec URL between the quotes ===== */
-const API_DEFAULT = "https://script.google.com/macros/s/AKfycbwMl8NJqn6TXxLCDWN2Xi6djw3ZgsxKMhHrHil8ZroYOZEMBVBaUHi3uPyPufvcGwI/exec";
+const API_DEFAULT = "https://script.google.com/macros/s/AKfycbwJw2OH6TdQlFKb31fzwSR6JmgZoYWytCsgy6zpfT2n2OOX4LV6DoWVVlCtSsTh3zov/exec";
 let API = "";
 try{ API = localStorage.getItem('spmm_api') || API_DEFAULT; }catch(e){ API = API_DEFAULT; }
 
-const APP_VERSION = "1.0.0";
+const APP_VERSION = "1.1.0";
 let SESSION = { token:'', user:null };
+let TASKS_CACHE = [];
+let USERS_CACHE = [];
 
-/* ---- helpers ---- */
 function $(id){ return document.getElementById(id); }
 function esc(s){ return String(s==null?'':s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];}); }
 function tGet(){ try{return localStorage.getItem('spmm_token')||''}catch(e){return ''} }
@@ -258,10 +350,9 @@ function api(p){
   return fetch(API,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(p)})
     .then(function(r){ return r.json(); })
     .then(function(d){ hideLoader(); return d; })
-    .catch(function(e){ hideLoader(); toast('Network error — check your connection','err'); throw e; });
+    .catch(function(e){ hideLoader(); toast('Network error — check connection','err'); throw e; });
 }
 
-/* ---- URL banner ---- */
 function badUrl(){
   const b=$('urlbar'); b.className='urlbar show';
   b.innerHTML='⚠️ App not connected to server. <a onclick="askUrl()">Set URL</a>';
@@ -274,26 +365,29 @@ function okUrl(){
 function askUrl(){
   const v=prompt('Paste the Apps Script Web App /exec URL:', API||'');
   if(v && apiOk(v.trim())){ API=v.trim(); try{localStorage.setItem('spmm_api',API)}catch(e){} location.reload(); }
-  else if(v){ toast('That is not a valid /exec URL','err'); }
+  else if(v){ toast('Invalid /exec URL','err'); }
 }
 
-/* ---- modal / toast ---- */
 function modalConfirm(o){
   $('modalIc').textContent=o.icon||'⚠️';
   $('modalTitle').textContent=o.title||'Are you sure?';
   $('modalMsg').textContent=o.message||'';
+  $('modalExtra').innerHTML=o.extraHtml||'';
   const acts=$('modalActs'); acts.innerHTML='';
   const cancel=document.createElement('button'); cancel.className='btn ghost'; cancel.textContent=o.cancelText||'Cancel'; cancel.onclick=closeModal;
   const ok=document.createElement('button'); ok.className='btn'+(o.danger?' danger':''); ok.textContent=o.confirmText||'Confirm';
-  ok.onclick=function(){ closeModal(); if(o.onConfirm) o.onConfirm(); };
+  ok.onclick=function(){
+    const payload = o.getPayload ? o.getPayload() : null;
+    closeModal();
+    if(o.onConfirm) o.onConfirm(payload);
+  };
   if(o.onConfirm){ acts.appendChild(cancel); acts.appendChild(ok); } else { acts.appendChild(ok); }
   $('modal').classList.add('show');
 }
 function modalAlert(m,t,i){ modalConfirm({title:t||'Notice',message:m,icon:i||'ℹ️',confirmText:'OK'}); }
-function closeModal(){ $('modal').classList.remove('show'); }
+function closeModal(){ $('modal').classList.remove('show'); $('modalExtra').innerHTML=''; }
 function toast(msg,type){ const t=$('toast'); t.textContent=msg; t.className='toast show '+(type||''); setTimeout(function(){t.className='toast '+(type||'');},3200); }
 
-/* ---- auth ---- */
 function togglePin(){ const i=$('inPin'); i.type=i.type==='password'?'text':'password'; $('eyeIc').textContent=i.type==='password'?'👁':'🙈'; }
 
 function doLogin(){
@@ -317,17 +411,34 @@ function doLogout(){
     }});
 }
 
+function isAdminUser(){
+  return SESSION.user && String(SESSION.user.role||'').toLowerCase()==='admin';
+}
+
 function enterApp(){
   const u=SESSION.user;
   $('authView').style.display='none'; $('appView').style.display='block';
   $('uName').textContent=u.name; $('uRole').textContent=u.role;
   $('uAv').textContent=(u.name||'U').charAt(0).toUpperCase();
   $('profMeta').textContent=u.empId+' · '+u.dept+' · joined '+u.joined;
+
+  const admin = isAdminUser();
+  $('assignWrap').style.display = admin ? 'block' : 'none';
+  $('fScope').style.display = admin ? 'inline-block' : 'none';
+  $('createBoxTitle').textContent = admin ? 'Create or Assign Task' : 'Create Task';
+
+  if(!$('tDueDate').value){
+    const d = new Date();
+    $('tDueDate').value = d.toISOString().slice(0,10);
+  }
+
   buildNav(u.role);
   loadDashboard();
+  if(admin) loadUsersForAssign();
 }
+
 function buildNav(role){
-  const items=[['dash','Dashboard'],['profile','Profile']];
+  const items=[['dash','Dashboard'],['tasks','Tasks'],['profile','Profile']];
   if(String(role).toLowerCase()==='admin') items.push(['admin','Admin']);
   const nav=$('nav'); nav.innerHTML='';
   items.forEach(function(it,i){
@@ -337,21 +448,23 @@ function buildNav(role){
     nav.appendChild(btn);
   });
 }
+
 function go(pg,btn){
   document.querySelectorAll('.page').forEach(function(p){ p.classList.remove('show'); });
   $('pg-'+pg).classList.add('show');
   document.querySelectorAll('.nav button').forEach(function(b){ b.classList.remove('active'); });
   if(btn) btn.classList.add('active');
   if(pg==='dash') loadDashboard();
+  if(pg==='tasks'){ loadTasks(); if(isAdminUser() && !USERS_CACHE.length) loadUsersForAssign(); }
+  if(pg==='admin'){ loadTasks(); }
 }
 
-/* ---- dashboard ---- */
 function loadDashboard(){
   api({action:'dashboard',token:SESSION.token}).then(function(d){
     if(d.err==='AUTH'){ forceLogout(); return; }
     if(!d.ok) return;
     $('greet').textContent='Hello, '+esc(d.greetName)+' 👋';
-    $('greetSub').textContent=d.date+'  ·  '+d.serverTs.split(' ')[1];
+    $('greetSub').textContent=d.date+'  ·  '+(d.serverTs||'').split(' ')[1];
     $('sTotal').textContent=d.today.total; $('sDone').textContent=d.today.completed;
     $('sPend').textContent=d.today.pending; $('sOver').textContent=d.today.overdue;
     const ring=$('ring'); ring.style.setProperty('--p',d.today.pct); $('ringPv').textContent=d.today.pct+'%';
@@ -370,7 +483,284 @@ function loadDashboard(){
   }).catch(function(){});
 }
 
-/* ---- change pin ---- */
+function loadUsersForAssign(){
+  api({action:'listUsers',token:SESSION.token}).then(function(d){
+    if(!d.ok) return;
+    USERS_CACHE = d.users || [];
+    const box = $('assigneeList');
+    if(!USERS_CACHE.length){ box.innerHTML='<div class="empty">No active users</div>'; return; }
+    box.innerHTML = USERS_CACHE.map(function(u){
+      return '<label class="chk-row"><input type="checkbox" class="asg-chk" value="'+esc(u.userId)+'"><span>'+esc(u.name)+' ('+esc(u.userId)+')</span></label>';
+    }).join('');
+  }).catch(function(){});
+}
+
+function doCreateTask(){
+  const title = $('tTitle').value.trim();
+  if(!title){ toast('Enter a task title','err'); return; }
+  const assignees = Array.from(document.querySelectorAll('.asg-chk:checked')).map(function(el){ return el.value; });
+  const payload = {
+    title: title,
+    description: $('tDesc').value.trim(),
+    priority: $('tPriority').value,
+    dueDate: $('tDueDate').value,
+    dueTime: $('tDueTime').value,
+    requireProof: $('tReqProof').checked,
+    assignees: assignees
+  };
+  const b = $('btnCreateTask');
+  b.disabled = true; b.innerHTML = '<span class="spin"></span>';
+  api({action:'createTask',token:SESSION.token,payload:payload}).then(function(d){
+    b.disabled = false; b.innerHTML = 'Add Task ➕';
+    if(d.err==='AUTH'){ forceLogout(); return; }
+    if(!d.ok){ toast(d.err||'Could not create task','err'); return; }
+    $('tTitle').value = '';
+    $('tDesc').value = '';
+    $('tDueTime').value = '';
+    $('tReqProof').checked = false;
+    document.querySelectorAll('.asg-chk').forEach(function(c){ c.checked = false; });
+    toast('Task created ✅','ok');
+    loadTasks();
+    loadDashboard();
+  }).catch(function(){ b.disabled = false; b.innerHTML = 'Add Task ➕'; });
+}
+
+function loadTasks(){
+  const filter = {
+    status: $('fStatus') ? $('fStatus').value : 'ALL',
+    source: $('fSource') ? $('fSource').value : 'ALL',
+    scope: (isAdminUser() && $('fScope')) ? $('fScope').value : 'mine'
+  };
+  api({action:'listTasks',token:SESSION.token,filter:filter}).then(function(d){
+    if(d.err==='AUTH'){ forceLogout(); return; }
+    if(!d.ok){ toast(d.err||'Failed to load tasks','err'); return; }
+    TASKS_CACHE = d.tasks || [];
+    renderTasks();
+    renderApprovals();
+  }).catch(function(){});
+}
+
+function renderTasks(){
+  const q = ($('fSearch') ? $('fSearch').value : '').toLowerCase().trim();
+  const list = TASKS_CACHE.filter(function(t){
+    if(!q) return true;
+    return String(t.title||'').toLowerCase().indexOf(q)!==-1 ||
+      String(t.description||'').toLowerCase().indexOf(q)!==-1 ||
+      String(t.taskId||'').toLowerCase().indexOf(q)!==-1;
+  });
+
+  const wrap = $('taskList');
+  if(!list.length){
+    wrap.innerHTML = '<div class="empty">No matching tasks found.</div>';
+    return;
+  }
+
+  wrap.innerHTML = list.map(function(t){
+    const stCls = 'st-' + String(t.status||'Pending').replace(/[^A-Za-z0-9 ]/g,'');
+    const isLocked = Boolean(t.approvedLocked) && !isAdminUser();
+    const canEdit = !isLocked && t.status !== 'Cancelled';
+
+    let assignInfo = '';
+    if(Array.isArray(t.assignees) && t.assignees.length){
+      assignInfo = '<span>Assigned: '+esc(t.assignees.map(function(a){return a.name;}).join(', '))+'</span>';
+    }
+
+    let actionButtons = '';
+    if(canEdit){
+      if(t.status === 'Pending' || t.status === 'Overdue'){
+        actionButtons += '<button class="btn ghost sm" onclick="quickStatus(\''+esc(t.taskId)+'\',\'In Progress\')">Start ▶</button>';
+      }
+      if(t.status !== 'Completed' && t.status !== 'Awaiting Approval'){
+        actionButtons += '<button class="btn okbtn sm" onclick="openCompleteModal(\''+esc(t.taskId)+'\')">Complete ✓</button>';
+      }
+      if(t.status !== 'Completed'){
+        actionButtons += '<button class="btn ghost sm" onclick="quickStatus(\''+esc(t.taskId)+'\',\'Cancelled\')">Cancel</button>';
+      }
+    }
+    if(isAdminUser() && t.status === 'Awaiting Approval'){
+      actionButtons += '<button class="btn okbtn sm" onclick="doReview(\''+esc(t.taskId)+'\',\'approve\')">Approve</button>';
+      actionButtons += '<button class="btn danger sm" onclick="openRejectModal(\''+esc(t.taskId)+'\')">Reject</button>';
+    }
+
+    return '<div class="task-item">' +
+      '<div class="task-top">' +
+        '<div class="task-title">'+esc(t.title)+'</div>' +
+        '<div style="display:flex;gap:6px;flex-wrap:wrap">' +
+          '<span class="pill src-pill">'+esc(t.source)+'</span>' +
+          '<span class="pill '+stCls+'">'+esc(t.status)+'</span>' +
+        '</div>' +
+      '</div>' +
+      '<div class="task-meta">' +
+        '<span>ID: '+esc(t.taskId)+'</span>' +
+        '<span>Priority: '+esc(t.priority)+'</span>' +
+        (t.dueDate ? '<span>Due: '+esc(t.dueDate+(t.dueTime?' '+t.dueTime:''))+'</span>' : '') +
+        (t.requireProof ? '<span>Proof Required</span>' : '') +
+        assignInfo +
+      '</div>' +
+      (t.description ? '<div class="task-desc">'+esc(t.description)+'</div>' : '') +
+      (t.proofNote ? '<div class="task-desc" style="color:var(--muted)">Proof note: '+esc(t.proofNote)+'</div>' : '') +
+      (t.proofPhoto ? '<img class="proof-preview" src="'+esc(t.proofPhoto)+'" alt="Task proof">' : '') +
+      (t.reviewReason ? '<div class="reject-note">Rejected: '+esc(t.reviewReason)+'</div>' : '') +
+      (actionButtons ? '<div class="task-acts">'+actionButtons+'</div>' : '') +
+    '</div>';
+  }).join('');
+}
+
+function quickStatus(taskId, status){
+  api({action:'updateTaskStatus',token:SESSION.token,payload:{taskId:taskId,status:status}}).then(function(d){
+    if(d.err==='AUTH'){ forceLogout(); return; }
+    if(!d.ok){ toast(d.err||'Update failed','err'); return; }
+    toast('Status updated: '+d.status,'ok');
+    loadTasks();
+    loadDashboard();
+  }).catch(function(){});
+}
+
+function openCompleteModal(taskId){
+  const t = TASKS_CACHE.find(function(x){ return x.taskId === taskId; });
+  const extra =
+    '<div class="field"><label>Completion Note'+(t && t.requireProof?' (Required)':' (Optional)')+'</label>' +
+      '<input id="mProofNote" placeholder="Summary of completed work"></div>' +
+    '<div class="field"><label>Proof Photo (Optional)</label>' +
+      '<input id="mProofFile" type="file" accept="image/*" capture="environment"></div>' +
+    '<div class="field"><label>GPS Tag (Optional)</label>' +
+      '<button type="button" class="btn ghost sm" id="mBtnGps" onclick="captureModalGps()">Capture Current GPS 📍</button>' +
+      '<div id="mGpsStatus" style="font-size:12px;color:var(--muted);margin-top:6px">No GPS captured</div></div>';
+
+  modalConfirm({
+    icon: '✅',
+    title: 'Complete Task',
+    message: t ? t.title : taskId,
+    confirmText: 'Submit Completion',
+    extraHtml: extra,
+    onConfirm: function(){
+      const note = ($('mProofNote') ? $('mProofNote').value.trim() : '');
+      const fileInput = $('mProofFile');
+      const gpsNode = $('mGpsStatus');
+      const lat = gpsNode && gpsNode.dataset.lat ? Number(gpsNode.dataset.lat) : '';
+      const lng = gpsNode && gpsNode.dataset.lng ? Number(gpsNode.dataset.lng) : '';
+      const acc = gpsNode && gpsNode.dataset.acc ? Number(gpsNode.dataset.acc) : '';
+
+      const sendPayload = function(photoDataUrl){
+        api({
+          action: 'updateTaskStatus',
+          token: SESSION.token,
+          payload: {
+            taskId: taskId,
+            status: 'Completed',
+            proofNote: note,
+            proofPhoto: photoDataUrl || '',
+            lat: lat,
+            lng: lng,
+            accuracyM: acc
+          }
+        }).then(function(d){
+          if(d.err==='AUTH'){ forceLogout(); return; }
+          if(!d.ok){ toast(d.err||'Could not complete task','err'); return; }
+          toast('Task marked as '+d.status,'ok');
+          loadTasks();
+          loadDashboard();
+        }).catch(function(){});
+      };
+
+      if(fileInput && fileInput.files && fileInput.files[0]){
+        compressImageFile_(fileInput.files[0], sendPayload);
+      } else {
+        sendPayload('');
+      }
+    }
+  });
+}
+
+function captureModalGps(){
+  if(!navigator.geolocation){ toast('Geolocation not supported','err'); return; }
+  const st = $('mGpsStatus');
+  if(st) st.textContent = 'Fetching GPS…';
+  navigator.geolocation.getCurrentPosition(function(pos){
+    if(!st) return;
+    st.dataset.lat = String(pos.coords.latitude);
+    st.dataset.lng = String(pos.coords.longitude);
+    st.dataset.acc = String(Math.round(pos.coords.accuracy || 0));
+    st.textContent = 'GPS: '+pos.coords.latitude.toFixed(5)+', '+pos.coords.longitude.toFixed(5)+' (±'+st.dataset.acc+'m)';
+  }, function(){
+    if(st) st.textContent = 'GPS permission denied or unavailable';
+  }, {enableHighAccuracy:true, timeout:10000});
+}
+
+function compressImageFile_(file, cb){
+  const reader = new FileReader();
+  reader.onload = function(ev){
+    const img = new Image();
+    img.onload = function(){
+      const maxDim = 900;
+      let w = img.width, h = img.height;
+      if(w > maxDim || h > maxDim){
+        if(w >= h){ h = Math.round((h * maxDim) / w); w = maxDim; }
+        else { w = Math.round((w * maxDim) / h); h = maxDim; }
+      }
+      const canvas = document.createElement('canvas');
+      canvas.width = w; canvas.height = h;
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(img, 0, 0, w, h);
+      cb(canvas.toDataURL('image/jpeg', 0.72));
+    };
+    img.src = ev.target.result;
+  };
+  reader.readAsDataURL(file);
+}
+
+function openRejectModal(taskId){
+  const extra = '<div class="field"><label>Rejection Reason (Required)</label><input id="mRejectReason" placeholder="Explain what needs correction"></div>';
+  modalConfirm({
+    icon: '↩️',
+    title: 'Reject Task Completion',
+    message: 'Task ID: ' + taskId,
+    confirmText: 'Reject Task',
+    danger: true,
+    extraHtml: extra,
+    onConfirm: function(){
+      const reason = $('mRejectReason') ? $('mRejectReason').value.trim() : '';
+      if(!reason){ toast('Rejection reason is required','err'); return; }
+      doReview(taskId, 'reject', reason);
+    }
+  });
+}
+
+function doReview(taskId, decision, reason){
+  api({
+    action: 'reviewTask',
+    token: SESSION.token,
+    payload: { taskId: taskId, decision: decision, reason: reason || '' }
+  }).then(function(d){
+    if(d.err==='AUTH'){ forceLogout(); return; }
+    if(!d.ok){ toast(d.err||'Review failed','err'); return; }
+    toast(decision === 'approve' ? 'Task approved ✅' : 'Task rejected','ok');
+    loadTasks();
+    loadDashboard();
+  }).catch(function(){});
+}
+
+function renderApprovals(){
+  const box = $('approvalList');
+  if(!box) return;
+  const pending = TASKS_CACHE.filter(function(t){ return t.status === 'Awaiting Approval'; });
+  if(!pending.length){
+    box.innerHTML = '<div class="empty">No tasks awaiting approval.</div>';
+    return;
+  }
+  box.innerHTML = pending.map(function(t){
+    return '<div class="task-item">' +
+      '<div class="task-top"><div class="task-title">'+esc(t.title)+'</div><span class="pill st-Awaiting\ Approval">Awaiting Approval</span></div>' +
+      '<div class="task-meta"><span>ID: '+esc(t.taskId)+'</span><span>By: '+esc(t.createdByName||t.createdBy)+'</span></div>' +
+      (t.proofNote ? '<div class="task-desc">Proof: '+esc(t.proofNote)+'</div>' : '') +
+      '<div class="task-acts">' +
+        '<button class="btn okbtn sm" onclick="doReview(\''+esc(t.taskId)+'\',\'approve\')">Approve</button>' +
+        '<button class="btn danger sm" onclick="openRejectModal(\''+esc(t.taskId)+'\')">Reject</button>' +
+      '</div>' +
+    '</div>';
+  }).join('');
+}
+
 function doChangePin(){
   const oldPin=$('pOld').value.trim(), newPin=$('pNew').value.trim();
   if(!oldPin||!newPin){ toast('Fill both fields','err'); return; }
@@ -388,11 +778,9 @@ function forceLogout(){
   toast('Session expired — sign in again','err');
 }
 
-/* ---- boot ---- */
 (function boot(){
-  $('foot').textContent='SP Mines & Minerals · SPMM Connect · v'+APP_VERSION;
+  $('foot').textContent='Pulse · v'+APP_VERSION;
   if(!apiOk(API)){ badUrl(); return; }
-  // ping + session restore
   api({action:'__ping'}).then(function(d){
     if(d && d.ok) okUrl();
     const tok=tGet();
@@ -403,7 +791,6 @@ function forceLogout(){
   }).catch(function(){});
 })();
 
-/* PWA service worker */
 if('serviceWorker' in navigator){
   window.addEventListener('load',function(){
     navigator.serviceWorker.register('service-worker.js').catch(function(){});
