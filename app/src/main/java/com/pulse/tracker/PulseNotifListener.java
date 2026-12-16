@@ -34,7 +34,7 @@ public class PulseNotifListener extends NotificationListenerService {
         }
     }
 
-    private final Map<String, CallSession> activeCalls = new ConcurrentHashMap<>();
+    private final Map<String, CallSession> activeCallsByContact = new ConcurrentHashMap<>();
 
     @Override
     public void onNotificationPosted(StatusBarNotification sbn) {
@@ -63,22 +63,23 @@ public class PulseNotifListener extends NotificationListenerService {
 
         if (!isCallNotif || title.isEmpty()) return;
 
-        String key = sbn.getKey();
+        String contactKey = pkg + "|" + title.toLowerCase(Locale.ROOT);
         long now = System.currentTimeMillis();
 
         if (lower.contains("missed")) {
+            activeCallsByContact.remove(contactKey);
             enqueueWhatsAppCall(title, "Missed", 0L, now);
             return;
         }
 
-        CallSession existing = activeCalls.get(key);
+        CallSession existing = activeCallsByContact.get(contactKey);
         if (existing == null) {
             String dir = lower.contains("incoming") ? "Incoming" : "Outgoing";
             CallSession s = new CallSession(title, dir, now);
             if (lower.contains("ongoing")) {
                 s.connectedAtMs = now;
             }
-            activeCalls.put(key, s);
+            activeCallsByContact.put(contactKey, s);
         } else {
             if (lower.contains("ongoing") && existing.connectedAtMs == 0L) {
                 existing.connectedAtMs = now;
@@ -89,16 +90,34 @@ public class PulseNotifListener extends NotificationListenerService {
     @Override
     public void onNotificationRemoved(StatusBarNotification sbn) {
         if (sbn == null) return;
-        CallSession session = activeCalls.remove(sbn.getKey());
+        String pkg = sbn.getPackageName();
+        if (!"com.whatsapp".equals(pkg) && !"com.whatsapp.w4b".equals(pkg)) return;
+
+        Notification notif = sbn.getNotification();
+        String title = "";
+        if (notif != null && notif.extras != null) {
+            CharSequence titleCs = notif.extras.getCharSequence(Notification.EXTRA_TITLE);
+            if (titleCs != null) title = titleCs.toString().trim();
+        }
+        if (title.isEmpty()) return;
+
+        String contactKey = pkg + "|" + title.toLowerCase(Locale.ROOT);
+        CallSession session = activeCallsByContact.get(contactKey);
         if (session == null) return;
 
         long now = System.currentTimeMillis();
+        // If notification replaced within 2 seconds during ringing->ongoing transition, wait
+        if (session.connectedAtMs == 0L && (now - session.startedAtMs) < 2500L) {
+            return;
+        }
+
+        activeCallsByContact.remove(contactKey);
         long durationSec = 0L;
         if (session.connectedAtMs > 0L) {
             durationSec = Math.max(0L, (now - session.connectedAtMs) / 1000L);
         } else {
             long elapsed = (now - session.startedAtMs) / 1000L;
-            if (elapsed > 10L) durationSec = elapsed;
+            if (elapsed > 8L) durationSec = elapsed;
         }
         enqueueWhatsAppCall(session.contactName, session.direction, durationSec, session.startedAtMs);
     }
