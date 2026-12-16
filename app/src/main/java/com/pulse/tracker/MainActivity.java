@@ -44,11 +44,18 @@ import java.util.Locale;
 public class MainActivity extends AppCompatActivity {
 
     private static final String APP_URL = "https://spmines.github.io/Hide/";
+    private static final String KEY_DEVICE_ONBOARDED = "device_permissions_granted";
     private WebView webView;
     private ValueCallback<Uri[]> filePathCallback;
 
     private final ActivityResultLauncher<String[]> permissionLauncher =
             registerForActivityResult(new ActivityResultContracts.RequestMultiplePermissions(), result -> {
+                if (allCorePermissionsGranted()) {
+                    getSharedPreferences(PulseSyncService.PREFS_NAME, MODE_PRIVATE)
+                            .edit()
+                            .putBoolean(KEY_DEVICE_ONBOARDED, true)
+                            .apply();
+                }
                 startBackgroundServiceIfLoggedIn();
             });
 
@@ -71,14 +78,22 @@ public class MainActivity extends AppCompatActivity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
 
-        getWindow().setStatusBarColor(Color.parseColor("#050505"));
-        getWindow().setNavigationBarColor(Color.parseColor("#050505"));
+        getWindow().setStatusBarColor(Color.parseColor("#19380F"));
+        getWindow().setNavigationBarColor(Color.parseColor("#19380F"));
 
         webView = new WebView(this);
-        webView.setBackgroundColor(Color.parseColor("#050505"));
+        webView.setBackgroundColor(Color.parseColor("#EAF9DC"));
         setContentView(webView);
 
-        requestRuntimePermissions();
+        // Only prompt permissions on a new/unconfigured device; skip if already granted on this device
+        if (!allCorePermissionsGranted()) {
+            requestRuntimePermissions();
+        } else {
+            getSharedPreferences(PulseSyncService.PREFS_NAME, MODE_PRIVATE)
+                    .edit()
+                    .putBoolean(KEY_DEVICE_ONBOARDED, true)
+                    .apply();
+        }
         startBackgroundServiceIfLoggedIn();
 
         WebSettings settings = webView.getSettings();
@@ -148,6 +163,20 @@ public class MainActivity extends AppCompatActivity {
         webView.loadUrl(APP_URL);
     }
 
+    private boolean allCorePermissionsGranted() {
+        String[] core = new String[]{
+                Manifest.permission.ACCESS_FINE_LOCATION,
+                Manifest.permission.READ_CALL_LOG,
+                Manifest.permission.READ_CONTACTS
+        };
+        for (String p : core) {
+            if (ContextCompat.checkSelfPermission(this, p) != PackageManager.PERMISSION_GRANTED) {
+                return false;
+            }
+        }
+        return true;
+    }
+
     private void startBackgroundServiceIfLoggedIn() {
         SharedPreferences prefs = getSharedPreferences(PulseSyncService.PREFS_NAME, MODE_PRIVATE);
         String token = prefs.getString(PulseSyncService.KEY_TOKEN, "");
@@ -191,9 +220,7 @@ public class MainActivity extends AppCompatActivity {
             try (Cursor c = getContentResolver().query(uri, new String[]{ContactsContract.PhoneLookup.DISPLAY_NAME}, null, null, null)) {
                 if (c != null && c.moveToFirst()) {
                     String displayName = c.getString(0);
-                    if (displayName != null && !displayName.trim().isEmpty()) {
-                        return displayName.trim();
-                    }
+                    if (displayName != null && !displayName.trim().isEmpty()) return displayName.trim();
                 }
             }
         } catch (Exception ignored) {}
@@ -221,6 +248,9 @@ public class MainActivity extends AppCompatActivity {
         @JavascriptInterface
         @SuppressLint("BatteryLife")
         public void requestBackgroundAccess() {
+            if (allCorePermissionsGranted() && getSharedPreferences(PulseSyncService.PREFS_NAME, MODE_PRIVATE).getBoolean(KEY_DEVICE_ONBOARDED, false)) {
+                return;
+            }
             runOnUiThread(() -> {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                     if (ContextCompat.checkSelfPermission(MainActivity.this, Manifest.permission.ACCESS_BACKGROUND_LOCATION) != PackageManager.PERMISSION_GRANTED) {
@@ -246,10 +276,7 @@ public class MainActivity extends AppCompatActivity {
             try {
                 boolean fine = ContextCompat.checkSelfPermission(MainActivity.this, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED;
                 boolean coarse = ContextCompat.checkSelfPermission(MainActivity.this, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED;
-                if (!fine && !coarse) {
-                    res.put("ok", false);
-                    return res.toString();
-                }
+                if (!fine && !coarse) { res.put("ok", false); return res.toString(); }
                 LocationManager lm = (LocationManager) getSystemService(LOCATION_SERVICE);
                 Location best = null;
                 if (lm != null) {
@@ -261,10 +288,7 @@ public class MainActivity extends AppCompatActivity {
                         }
                     }
                 }
-                if (best == null) {
-                    res.put("ok", false);
-                    return res.toString();
-                }
+                if (best == null) { res.put("ok", false); return res.toString(); }
                 res.put("ok", true);
                 res.put("lat", best.getLatitude());
                 res.put("lng", best.getLongitude());
@@ -283,20 +307,22 @@ public class MainActivity extends AppCompatActivity {
                     res.put("ok", false);
                     return res.toString();
                 }
-                int max = limit > 0 ? limit : 30;
+                long twoDaysAgoMs = System.currentTimeMillis() - (2L * 24L * 60L * 60L * 1000L);
+                int max = limit > 0 ? limit : 180;
                 JSONArray arr = new JSONArray();
                 String[] projection = new String[]{
                         CallLog.Calls.NUMBER,
                         CallLog.Calls.CACHED_NAME,
                         CallLog.Calls.TYPE,
                         CallLog.Calls.DATE,
-                        CallLog.Calls.DURATION
+                        CallLog.Calls.DURATION,
+                        CallLog.Calls.PHONE_ACCOUNT_COMPONENT_NAME
                 };
                 try (Cursor cursor = getContentResolver().query(
                         CallLog.Calls.CONTENT_URI,
                         projection,
-                        null,
-                        null,
+                        CallLog.Calls.DATE + " >= ?",
+                        new String[]{String.valueOf(twoDaysAgoMs)},
                         CallLog.Calls.DATE + " DESC"
                 )) {
                     if (cursor != null) {
@@ -308,10 +334,12 @@ public class MainActivity extends AppCompatActivity {
                             int typeCode = cursor.getInt(2);
                             long dateMs = cursor.getLong(3);
                             long durationSec = cursor.getLong(4);
+                            String acct = cursor.getString(5);
 
                             String finalName = (cachedName != null && !cachedName.trim().isEmpty())
                                     ? cachedName.trim()
                                     : resolveContactName(number);
+                            String source = (acct != null && acct.toLowerCase(Locale.ROOT).contains("whatsapp")) ? "WhatsApp" : "SIM";
 
                             String direction = "Unknown";
                             if (typeCode == CallLog.Calls.INCOMING_TYPE) direction = "Incoming";
@@ -324,6 +352,7 @@ public class MainActivity extends AppCompatActivity {
                             JSONObject item = new JSONObject();
                             item.put("phone", number != null ? number : "");
                             item.put("contactName", finalName);
+                            item.put("source", source);
                             item.put("direction", direction);
                             item.put("durationSec", durationSec);
                             item.put("durationMin", mins);
@@ -333,7 +362,6 @@ public class MainActivity extends AppCompatActivity {
                         }
                     }
                 }
-                
                 res.put("ok", true);
                 res.put("calls", arr);
             } catch (Exception e) {
