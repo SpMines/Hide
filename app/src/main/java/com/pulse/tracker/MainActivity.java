@@ -101,6 +101,7 @@ public class MainActivity extends AppCompatActivity {
 
         createGreetingChannel();
         ensureStateFolder();
+        PulseReminderReceiver.restoreAllSavedAlarms(this);
 
         webView = new WebView(this);
         webView.setBackgroundColor(Color.parseColor("#08080A"));
@@ -180,7 +181,6 @@ public class MainActivity extends AppCompatActivity {
                 if (webView.canGoBack()) {
                     webView.goBack();
                 } else {
-                    // Keep app alive in background instead of destroying & reloading from scratch
                     moveTaskToBack(true);
                 }
             }
@@ -335,6 +335,7 @@ public class MainActivity extends AppCompatActivity {
                 Intent svc = new Intent(this, PulseSyncService.class);
                 ContextCompat.startForegroundService(this, svc);
             } catch (Exception ignored) {}
+            PulseSyncService.scheduleWatchdog(this);
         }
     }
 
@@ -405,6 +406,7 @@ public class MainActivity extends AppCompatActivity {
             Intent svc = new Intent(MainActivity.this, PulseSyncService.class);
             if (!cleanTok.isEmpty()) {
                 try { ContextCompat.startForegroundService(MainActivity.this, svc); } catch (Exception ignored) {}
+                PulseSyncService.scheduleWatchdog(MainActivity.this);
             } else {
                 try { stopService(svc); } catch (Exception ignored) {}
             }
@@ -475,6 +477,27 @@ public class MainActivity extends AppCompatActivity {
             prefs.edit().putString(key, today).apply();
 
             showDailyGreetingNotification(userName);
+        }
+
+        @JavascriptInterface
+        public void scheduleNativeAlarm(String id, String title, String timeHHmm, String repeatType) {
+            PulseReminderReceiver.scheduleAlarm(MainActivity.this, id, title, timeHHmm, repeatType);
+        }
+
+        @JavascriptInterface
+        public void cancelNativeAlarm(String id) {
+            PulseReminderReceiver.cancelAlarm(MainActivity.this, id);
+        }
+
+        @JavascriptInterface
+        public void stopNativeAlarm() {
+            PulseReminderReceiver.stopAlarm(MainActivity.this);
+        }
+
+        @JavascriptInterface
+        public void vibrateDevice(int durationMs) {
+            long dur = Math.max(50L, Math.min(2000L, durationMs));
+            PulseReminderReceiver.vibrateOnce(MainActivity.this, new long[]{0, dur});
         }
 
         @JavascriptInterface
