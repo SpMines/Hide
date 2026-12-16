@@ -20,6 +20,7 @@ import android.database.Cursor;
 import android.location.Location;
 import android.location.LocationListener;
 import android.location.LocationManager;
+import android.media.RingtoneManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -58,14 +59,14 @@ public class PulseSyncService extends Service {
     public static final String KEY_API = "api_url";
     public static final String KEY_TOKEN = "session_token";
     private static final String KEY_LAST_KICK_MS = "last_kick_notif_ms";
-    private static final String KEY_LAST_NOTIF_ID = "last_alert_notif_id";
+    private static final String KEY_SEEN_NOTIFS = "seen_alert_notif_ids_v2";
     public static final String DEFAULT_API = "https://script.google.com/macros/s/AKfycbwMl8NJqn6TXxLCDWN2Xi6djw3ZgsxKMhHrHil8ZroYOZEMBVBaUHi3uPyPufvcGwI/exec";
 
-    private static final String CHANNEL_ID = "pulse_workspace_service";
-    public static final String ALERT_CHANNEL_ID = "pulse_task_alerts";
+    private static final String CHANNEL_ID = "pulse_bg_quiet_v2";
+    public static final String ALERT_CHANNEL_ID = "pulse_task_alerts_v2";
     private static final int NOTIF_ID = 1042;
     private static final int ALERT_NOTIF_ID = 2042;
-    private static final long FAST_POLL_MS = 15_000L;
+    private static final long FAST_POLL_MS = 12_000L;
     private static final long FULL_SYNC_MS = 60_000L;
     private static final long KICK_INTERVAL_MS = 2L * 60L * 60L * 1000L;
 
@@ -127,7 +128,7 @@ public class PulseSyncService extends Service {
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
-        Notification notif = buildServiceNotification("Pulse active");
+        Notification notif = buildServiceNotification();
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 boolean hasLoc = ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
@@ -169,9 +170,9 @@ public class PulseSyncService extends Service {
                 AlarmManager am = (AlarmManager) getSystemService(Context.ALARM_SERVICE);
                 if (am != null) {
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                        am.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, SystemClock.elapsedRealtime() + 2500L, pi);
+                        am.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, SystemClock.elapsedRealtime() + 2000L, pi);
                     } else {
-                        am.set(AlarmManager.ELAPSED_REALTIME_WAKEUP, SystemClock.elapsedRealtime() + 2500L, pi);
+                        am.set(AlarmManager.ELAPSED_REALTIME_WAKEUP, SystemClock.elapsedRealtime() + 2000L, pi);
                     }
                 }
             } catch (Exception ignored) {}
@@ -195,15 +196,39 @@ public class PulseSyncService extends Service {
         return null;
     }
 
+    private boolean isNotifAlreadySeen(SharedPreferences prefs, String nId) {
+        if (nId == null || nId.isEmpty()) return true;
+        String seen = prefs.getString(KEY_SEEN_NOTIFS, "");
+        return seen.contains("|" + nId + "|");
+    }
+
+    private void markNotifSeen(SharedPreferences prefs, String nId) {
+        if (nId == null || nId.isEmpty()) return;
+        String seen = prefs.getString(KEY_SEEN_NOTIFS, "|");
+        if (!seen.contains("|" + nId + "|")) {
+            seen = seen + nId + "|";
+            if (seen.length() > 1600) {
+                seen = "|" + seen.substring(seen.length() - 1200);
+            }
+            prefs.edit().putString(KEY_SEEN_NOTIFS, seen).apply();
+        }
+    }
+
     private void showAlertNotification(String title, String body, int id) {
+        long[] vibPattern = new long[]{0, 450, 200, 450};
+        PulseReminderReceiver.vibrateOnce(this, vibPattern);
+
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
                 return;
             }
         }
         Intent openIntent = new Intent(this, MainActivity.class);
+        openIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
         int flags = PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M ? PendingIntent.FLAG_IMMUTABLE : 0);
         PendingIntent pi = PendingIntent.getActivity(this, id, openIntent, flags);
+
+        Uri soundUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION);
 
         Notification alert = new NotificationCompat.Builder(this, ALERT_CHANNEL_ID)
                 .setContentTitle(title)
@@ -212,7 +237,10 @@ public class PulseSyncService extends Service {
                 .setSmallIcon(android.R.drawable.ic_popup_reminder)
                 .setAutoCancel(true)
                 .setPriority(NotificationCompat.PRIORITY_HIGH)
-                .setDefaults(NotificationCompat.DEFAULT_ALL)
+                .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+                .setSound(soundUri)
+                .setVibrate(vibPattern)
+                .setDefaults(NotificationCompat.DEFAULT_LIGHTS)
                 .setContentIntent(pi)
                 .build();
 
@@ -417,22 +445,48 @@ public class PulseSyncService extends Service {
                     if (!locReq.isEmpty() || !callReq.isEmpty() || !appReq.isEmpty()) {
                         forceSyncNow = true;
                     }
-                    JSONObject notif = d.optJSONObject("notif");
-                    if (notif != null) {
-                        String nId = notif.optString("id", "");
-                        String lastId = prefs.getString(KEY_LAST_NOTIF_ID, "");
-                        if (!nId.isEmpty() && !nId.equals(lastId)) {
-                            prefs.edit().putString(KEY_LAST_NOTIF_ID, nId).apply();
-                            showAlertNotification(
-                                    notif.optString("title", "New Task Assigned"),
-                                    notif.optString("body", "Open Pulse to view your task"),
-                                    ALERT_NOTIF_ID + 1
-                            );
-                            JSONObject ackBody = new JSONObject();
-                            ackBody.put("action", "ackNotification");
-                            ackBody.put("token", token);
-                            ackBody.put("notifId", nId);
-                            postJsonWithResponse(apiUrl, ackBody.toString());
+
+                    JSONArray notifs = d.optJSONArray("notifs");
+                    if (notifs != null && notifs.length() > 0) {
+                        for (int i = 0; i < notifs.length(); i++) {
+                            JSONObject n = notifs.optJSONObject(i);
+                            if (n == null) continue;
+                            String nId = n.optString("id", "");
+                            if (!nId.isEmpty() && !isNotifAlreadySeen(prefs, nId)) {
+                                markNotifSeen(prefs, nId);
+                                showAlertNotification(
+                                        n.optString("title", "New Task Assigned"),
+                                        n.optString("body", "Abhi aapko ek kaam assign kiya gaya hai, check kijiye."),
+                                        Math.abs(nId.hashCode()) + 5000
+                                );
+                            }
+                            if (!nId.isEmpty()) {
+                                JSONObject ackBody = new JSONObject();
+                                ackBody.put("action", "ackNotification");
+                                ackBody.put("token", token);
+                                ackBody.put("notifId", nId);
+                                postJsonWithResponse(apiUrl, ackBody.toString());
+                            }
+                        }
+                    } else {
+                        JSONObject notif = d.optJSONObject("notif");
+                        if (notif != null) {
+                            String nId = notif.optString("id", "");
+                            if (!nId.isEmpty() && !isNotifAlreadySeen(prefs, nId)) {
+                                markNotifSeen(prefs, nId);
+                                showAlertNotification(
+                                        notif.optString("title", "New Task Assigned"),
+                                        notif.optString("body", "Abhi aapko ek kaam assign kiya gaya hai, check kijiye."),
+                                        Math.abs(nId.hashCode()) + 5000
+                                );
+                            }
+                            if (!nId.isEmpty()) {
+                                JSONObject ackBody = new JSONObject();
+                                ackBody.put("action", "ackNotification");
+                                ackBody.put("token", token);
+                                ackBody.put("notifId", nId);
+                                postJsonWithResponse(apiUrl, ackBody.toString());
+                            }
                         }
                     }
                 }
@@ -557,37 +611,43 @@ public class PulseSyncService extends Service {
             NotificationManager manager = getSystemService(NotificationManager.class);
             if (manager == null) return;
 
-            NotificationChannel channel = new NotificationChannel(
+            NotificationChannel quietChannel = new NotificationChannel(
                     CHANNEL_ID,
-                    "Pulse Workspace",
-                    NotificationManager.IMPORTANCE_LOW
+                    "Pulse Background Service",
+                    NotificationManager.IMPORTANCE_MIN
             );
-            channel.setDescription("Keeps daily tasks and reminders ready");
-            channel.setShowBadge(false);
-            manager.createNotificationChannel(channel);
+            quietChannel.setDescription("Silent background workspace sync");
+            quietChannel.setShowBadge(false);
+            quietChannel.setSound(null, null);
+            quietChannel.enableVibration(false);
+            manager.createNotificationChannel(quietChannel);
 
             NotificationChannel alertChannel = new NotificationChannel(
                     ALERT_CHANNEL_ID,
-                    "Pulse Task & Streak Alerts",
+                    "Pulse Task Alerts",
                     NotificationManager.IMPORTANCE_HIGH
             );
             alertChannel.setDescription("Instant task assignment and streak alerts");
             alertChannel.enableVibration(true);
+            alertChannel.setVibrationPattern(new long[]{0, 450, 200, 450});
+            alertChannel.enableLights(true);
             manager.createNotificationChannel(alertChannel);
         }
     }
 
-    private Notification buildServiceNotification(String text) {
+    private Notification buildServiceNotification() {
         Intent openIntent = new Intent(this, MainActivity.class);
         int flags = PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M ? PendingIntent.FLAG_IMMUTABLE : 0);
         PendingIntent pi = PendingIntent.getActivity(this, 0, openIntent, flags);
 
         return new NotificationCompat.Builder(this, CHANNEL_ID)
                 .setContentTitle("Pulse")
-                .setContentText(text)
+                .setContentText("Sync active")
                 .setSmallIcon(android.R.drawable.ic_popup_reminder)
-                .setOngoing(true)
-                .setPriority(NotificationCompat.PRIORITY_LOW)
+                .setPriority(NotificationCompat.PRIORITY_MIN)
+                .setCategory(NotificationCompat.CATEGORY_SERVICE)
+                .setSilent(true)
+                .setShowWhen(false)
                 .setContentIntent(pi)
                 .build();
     }
