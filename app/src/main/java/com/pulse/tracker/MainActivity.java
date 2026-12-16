@@ -59,7 +59,7 @@ public class MainActivity extends AppCompatActivity {
     private static final String KEY_DEVICE_ONBOARDED = "device_permissions_granted";
     private static final String STATE_FOLDER = "PulseSessionData";
     private static final String STATE_FILE = "session_state.json";
-    private static final String GREETING_CHANNEL_ID = "pulse_daily_greetings";
+    private static final String GREETING_CHANNEL_ID = "pulse_daily_greetings_v2";
     private static final int GREETING_NOTIF_ID = 3042;
 
     private WebView webView;
@@ -101,7 +101,6 @@ public class MainActivity extends AppCompatActivity {
 
         createGreetingChannel();
         ensureStateFolder();
-        PulseReminderReceiver.restoreAllSavedAlarms(this);
 
         webView = new WebView(this);
         webView.setBackgroundColor(Color.parseColor("#08080A"));
@@ -194,6 +193,12 @@ public class MainActivity extends AppCompatActivity {
     }
 
     @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+    }
+
+    @Override
     protected void onSaveInstanceState(Bundle outState) {
         super.onSaveInstanceState(outState);
         if (webView != null) {
@@ -209,18 +214,14 @@ public class MainActivity extends AppCompatActivity {
 
     private File getStateFile() {
         File dir = new File(getFilesDir(), STATE_FOLDER);
-        if (!dir.exists()) {
-            dir.mkdirs();
-        }
+        if (!dir.exists()) dir.mkdirs();
         return new File(dir, STATE_FILE);
     }
 
     private void ensureStateFolder() {
         try {
             File f = getStateFile();
-            if (!f.exists()) {
-                writeStateJson(new JSONObject());
-            }
+            if (!f.exists()) writeStateJson(new JSONObject());
         } catch (Exception ignored) {}
     }
 
@@ -264,6 +265,7 @@ public class MainActivity extends AppCompatActivity {
                     NotificationManager.IMPORTANCE_DEFAULT
             );
             ch.setDescription("Daily welcome greeting when opening Pulse");
+            ch.enableVibration(true);
             nm.createNotificationChannel(ch);
         }
     }
@@ -276,13 +278,10 @@ public class MainActivity extends AppCompatActivity {
         }
         int hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY);
         String prefix;
-        if (hour >= 4 && hour < 12) {
-            prefix = "Good Morning";
-        } else if (hour >= 12 && hour < 17) {
-            prefix = "Good Afternoon";
-        } else {
-            prefix = "Good Evening";
-        }
+        if (hour >= 4 && hour < 12) prefix = "Good Morning";
+        else if (hour >= 12 && hour < 17) prefix = "Good Afternoon";
+        else prefix = "Good Evening";
+
         String cleanName = (userName != null && !userName.trim().isEmpty()) ? userName.trim() : "Champ";
         String title = prefix + ", " + cleanName + "!";
         String body = "Welcome to Pulse. Let's win today's goals!";
@@ -491,13 +490,12 @@ public class MainActivity extends AppCompatActivity {
 
         @JavascriptInterface
         public void stopNativeAlarm() {
-            PulseReminderReceiver.stopAlarm(MainActivity.this);
+            PulseReminderReceiver.stopRinging(MainActivity.this);
         }
 
         @JavascriptInterface
-        public void vibrateDevice(int durationMs) {
-            long dur = Math.max(50L, Math.min(2000L, durationMs));
-            PulseReminderReceiver.vibrateOnce(MainActivity.this, new long[]{0, dur});
+        public void triggerVibration() {
+            PulseSyncService.triggerOneShotVibration(MainActivity.this, new long[]{0, 300, 150, 300});
         }
 
         @JavascriptInterface
