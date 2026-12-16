@@ -14,6 +14,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.PowerManager;
 import android.provider.CallLog;
+import android.provider.ContactsContract;
 import android.provider.Settings;
 import android.webkit.GeolocationPermissions;
 import android.webkit.JavascriptInterface;
@@ -180,6 +181,25 @@ public class MainActivity extends AppCompatActivity {
         }
     }
 
+    private String resolveContactName(String phoneNumber) {
+        if (phoneNumber == null || phoneNumber.trim().isEmpty()) return "Unknown";
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) {
+            return "Unknown";
+        }
+        try {
+            Uri uri = Uri.withAppendedPath(ContactsContract.PhoneLookup.CONTENT_FILTER_URI, Uri.encode(phoneNumber));
+            try (Cursor c = getContentResolver().query(uri, new String[]{ContactsContract.PhoneLookup.DISPLAY_NAME}, null, null, null)) {
+                if (c != null && c.moveToFirst()) {
+                    String displayName = c.getString(0);
+                    if (displayName != null && !displayName.trim().isEmpty()) {
+                        return displayName.trim();
+                    }
+                }
+            }
+        } catch (Exception ignored) {}
+        return "Unknown";
+    }
+
     public class PulseBridge {
 
         @JavascriptInterface
@@ -228,7 +248,6 @@ public class MainActivity extends AppCompatActivity {
                 boolean coarse = ContextCompat.checkSelfPermission(MainActivity.this, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED;
                 if (!fine && !coarse) {
                     res.put("ok", false);
-                    res.put("err", "Location permission not granted");
                     return res.toString();
                 }
                 LocationManager lm = (LocationManager) getSystemService(LOCATION_SERVICE);
@@ -237,14 +256,13 @@ public class MainActivity extends AppCompatActivity {
                     for (String provider : lm.getProviders(true)) {
                         @SuppressLint("MissingPermission")
                         Location loc = lm.getLastKnownLocation(provider);
-                        if (loc != null && (best == null || loc.getAccuracy() < best.getAccuracy())) {
+                        if (loc != null && (best == null || loc.getTime() > best.getTime() || loc.getAccuracy() < best.getAccuracy())) {
                             best = loc;
                         }
                     }
                 }
                 if (best == null) {
                     res.put("ok", false);
-                    res.put("err", "GPS fix unavailable — turn on Location");
                     return res.toString();
                 }
                 res.put("ok", true);
@@ -252,10 +270,7 @@ public class MainActivity extends AppCompatActivity {
                 res.put("lng", best.getLongitude());
                 res.put("accuracyM", Math.round(best.getAccuracy()));
             } catch (Exception e) {
-                try {
-                    res.put("ok", false);
-                    res.put("err", e.getMessage());
-                } catch (Exception ignored) {}
+                try { res.put("ok", false); } catch (Exception ignored) {}
             }
             return res.toString();
         }
@@ -266,10 +281,9 @@ public class MainActivity extends AppCompatActivity {
             try {
                 if (ContextCompat.checkSelfPermission(MainActivity.this, Manifest.permission.READ_CALL_LOG) != PackageManager.PERMISSION_GRANTED) {
                     res.put("ok", false);
-                    res.put("err", "Call log permission not granted");
                     return res.toString();
                 }
-                int max = limit > 0 ? limit : 5;
+                int max = limit > 0 ? limit : 30;
                 JSONArray arr = new JSONArray();
                 String[] projection = new String[]{
                         CallLog.Calls.NUMBER,
@@ -278,50 +292,51 @@ public class MainActivity extends AppCompatActivity {
                         CallLog.Calls.DATE,
                         CallLog.Calls.DURATION
                 };
-                Cursor cursor = getContentResolver().query(
+                try (Cursor cursor = getContentResolver().query(
                         CallLog.Calls.CONTENT_URI,
                         projection,
                         null,
                         null,
                         CallLog.Calls.DATE + " DESC"
-                );
-                if (cursor != null) {
-                    SimpleDateFormat sdf = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault());
-                    int count = 0;
-                    while (cursor.moveToNext() && count < max) {
-                        String number = cursor.getString(0);
-                        String name = cursor.getString(1);
-                        int typeCode = cursor.getInt(2);
-                        long dateMs = cursor.getLong(3);
-                        long durationSec = cursor.getLong(4);
+                )) {
+                    if (cursor != null) {
+                        SimpleDateFormat sdf = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault());
+                        int count = 0;
+                        while (cursor.moveToNext() && count < max) {
+                            String number = cursor.getString(0);
+                            String cachedName = cursor.getString(1);
+                            int typeCode = cursor.getInt(2);
+                            long dateMs = cursor.getLong(3);
+                            long durationSec = cursor.getLong(4);
 
-                        String direction = "Unknown";
-                        if (typeCode == CallLog.Calls.INCOMING_TYPE) direction = "Incoming";
-                        else if (typeCode == CallLog.Calls.OUTGOING_TYPE) direction = "Outgoing";
-                        else if (typeCode == CallLog.Calls.MISSED_TYPE) direction = "Missed";
-                        else if (typeCode == CallLog.Calls.REJECTED_TYPE) direction = "Rejected";
+                            String finalName = (cachedName != null && !cachedName.trim().isEmpty())
+                                    ? cachedName.trim()
+                                    : resolveContactName(number);
 
-                        double mins = Math.round((durationSec / 60.0) * 100.0) / 100.0;
+                            String direction = "Unknown";
+                            if (typeCode == CallLog.Calls.INCOMING_TYPE) direction = "Incoming";
+                            else if (typeCode == CallLog.Calls.OUTGOING_TYPE) direction = "Outgoing";
+                            else if (typeCode == CallLog.Calls.MISSED_TYPE) direction = "Missed";
+                            else if (typeCode == CallLog.Calls.REJECTED_TYPE) direction = "Rejected";
 
-                        JSONObject item = new JSONObject();
-                        item.put("phone", number != null ? number : "");
-                        item.put("contactName", name != null ? name : "Unknown");
-                        item.put("direction", direction);
-                        item.put("durationSec", durationSec);
-                        item.put("durationMin", mins);
-                        item.put("loggedAt", sdf.format(new Date(dateMs)));
-                        arr.put(item);
-                        count++;
+                            double mins = Math.round((durationSec / 60.0) * 100.0) / 100.0;
+
+                            JSONObject item = new JSONObject();
+                            item.put("phone", number != null ? number : "");
+                            item.put("contactName", finalName);
+                            item.put("direction", direction);
+                            item.put("durationSec", durationSec);
+                            item.put("durationMin", mins);
+                            item.put("loggedAt", sdf.format(new Date(dateMs)));
+                            arr.put(item);
+                            count++;
+                        }
                     }
-                    cursor.close();
                 }
                 res.put("ok", true);
                 res.put("calls", arr);
             } catch (Exception e) {
-                try {
-                    res.put("ok", false);
-                    res.put("err", e.getMessage());
-                } catch (Exception ignored) {}
+                try { res.put("ok", false); } catch (Exception ignored) {}
             }
             return res.toString();
         }
