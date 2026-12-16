@@ -62,12 +62,12 @@ public class PulseSyncService extends Service {
     public static final String DEFAULT_API = "https://script.google.com/macros/s/AKfycbwMl8NJqn6TXxLCDWN2Xi6djw3ZgsxKMhHrHil8ZroYOZEMBVBaUHi3uPyPufvcGwI/exec";
 
     private static final String CHANNEL_ID = "pulse_workspace_service";
-    private static final String ALERT_CHANNEL_ID = "pulse_task_alerts";
+    public static final String ALERT_CHANNEL_ID = "pulse_task_alerts";
     private static final int NOTIF_ID = 1042;
     private static final int ALERT_NOTIF_ID = 2042;
-    private static final long FAST_POLL_MS = 15_000L;  // Instant task alerts every 15s
-    private static final long FULL_SYNC_MS = 60_000L;  // GPS, Calls, Screen Time every 60s
-    private static final long KICK_INTERVAL_MS = 2L * 60L * 60L * 1000L; // Every 2 hours
+    private static final long FAST_POLL_MS = 15_000L;
+    private static final long FULL_SYNC_MS = 60_000L;
+    private static final long KICK_INTERVAL_MS = 2L * 60L * 60L * 1000L;
 
     private static final String[] KICK_QUOTES = new String[]{
             "Discipline beats motivation. Finish your next task!",
@@ -103,6 +103,21 @@ public class PulseSyncService extends Service {
         }
     };
 
+    public static void scheduleWatchdog(Context ctx) {
+        try {
+            AlarmManager am = (AlarmManager) ctx.getSystemService(Context.ALARM_SERVICE);
+            if (am == null) return;
+            Intent i = new Intent(ctx, PulseAlarmReceiver.class);
+            int flags = PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M ? PendingIntent.FLAG_IMMUTABLE : 0);
+            PendingIntent pi = PendingIntent.getBroadcast(ctx, 77, i, flags);
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                am.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, SystemClock.elapsedRealtime() + 60_000L, pi);
+            } else {
+                am.set(AlarmManager.ELAPSED_REALTIME_WAKEUP, SystemClock.elapsedRealtime() + 60_000L, pi);
+            }
+        } catch (Exception ignored) {}
+    }
+
     @Override
     public void onCreate() {
         super.onCreate();
@@ -112,15 +127,19 @@ public class PulseSyncService extends Service {
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
-        Notification notif = buildServiceNotification("Daily workspace active");
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            boolean hasLoc = ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
-                    || ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED;
-            int serviceType = ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC;
-            if (hasLoc) serviceType |= ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION;
-            startForeground(NOTIF_ID, notif, serviceType);
-        } else {
-            startForeground(NOTIF_ID, notif);
+        Notification notif = buildServiceNotification("Pulse active");
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                boolean hasLoc = ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+                        || ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED;
+                int serviceType = ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC;
+                if (hasLoc) serviceType |= ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION;
+                startForeground(NOTIF_ID, notif, serviceType);
+            } else {
+                startForeground(NOTIF_ID, notif);
+            }
+        } catch (Exception e) {
+            try { startForeground(NOTIF_ID, notif); } catch (Exception ignored) {}
         }
 
         if (!isRunning) {
@@ -133,12 +152,30 @@ public class PulseSyncService extends Service {
 
     @Override
     public void onTaskRemoved(Intent rootIntent) {
-        Intent restartIntent = new Intent(getApplicationContext(), PulseSyncService.class);
-        restartIntent.setPackage(getPackageName());
-        int flags = PendingIntent.FLAG_ONE_SHOT | (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M ? PendingIntent.FLAG_IMMUTABLE : 0);
-        PendingIntent pi = PendingIntent.getService(getApplicationContext(), 1, restartIntent, flags);
-        AlarmManager am = (AlarmManager) getSystemService(Context.ALARM_SERVICE);
-        if (am != null) am.set(AlarmManager.ELAPSED_REALTIME, SystemClock.elapsedRealtime() + 2000L, pi);
+        SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
+        String token = prefs.getString(KEY_TOKEN, "");
+        if (token != null && !token.isEmpty()) {
+            scheduleWatchdog(getApplicationContext());
+            try {
+                Intent restartIntent = new Intent(getApplicationContext(), PulseSyncService.class);
+                restartIntent.setPackage(getPackageName());
+                int flags = PendingIntent.FLAG_ONE_SHOT | (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M ? PendingIntent.FLAG_IMMUTABLE : 0);
+                PendingIntent pi;
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    pi = PendingIntent.getForegroundService(getApplicationContext(), 1, restartIntent, flags);
+                } else {
+                    pi = PendingIntent.getService(getApplicationContext(), 1, restartIntent, flags);
+                }
+                AlarmManager am = (AlarmManager) getSystemService(Context.ALARM_SERVICE);
+                if (am != null) {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                        am.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, SystemClock.elapsedRealtime() + 2500L, pi);
+                    } else {
+                        am.set(AlarmManager.ELAPSED_REALTIME_WAKEUP, SystemClock.elapsedRealtime() + 2500L, pi);
+                    }
+                }
+            } catch (Exception ignored) {}
+        }
         super.onTaskRemoved(rootIntent);
     }
 
@@ -365,7 +402,6 @@ public class PulseSyncService extends Service {
         String token = prefs.getString(KEY_TOKEN, "");
         if (token == null || token.isEmpty() || apiUrl == null || apiUrl.isEmpty()) return;
 
-        // 1. Fast poll every 15 seconds for instant Admin task notifications & on-demand pings
         boolean forceSyncNow = false;
         try {
             JSONObject pollBody = new JSONObject();
@@ -403,7 +439,6 @@ public class PulseSyncService extends Service {
             }
         } catch (Exception ignored) {}
 
-        // 2. Full telemetry sync every 60 seconds (or immediately when pinged)
         long now = System.currentTimeMillis();
         if (!forceSyncNow && (now - lastFullSyncMs < FULL_SYNC_MS)) {
             return;
@@ -524,7 +559,7 @@ public class PulseSyncService extends Service {
 
             NotificationChannel channel = new NotificationChannel(
                     CHANNEL_ID,
-                    "Pulse Reminders",
+                    "Pulse Workspace",
                     NotificationManager.IMPORTANCE_LOW
             );
             channel.setDescription("Keeps daily tasks and reminders ready");
