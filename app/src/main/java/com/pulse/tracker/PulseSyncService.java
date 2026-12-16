@@ -301,6 +301,7 @@ public class PulseSyncService extends Service {
             } catch (Exception ignored) {}
         }
     }
+    
 
     private void postJson(String targetUrl, String jsonBody) {
         HttpURLConnection conn = null;
