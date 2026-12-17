@@ -8,6 +8,7 @@ import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.app.Service;
+import android.app.usage.UsageEvents;
 import android.app.usage.UsageStats;
 import android.app.usage.UsageStatsManager;
 import android.content.Context;
@@ -51,7 +52,9 @@ import java.nio.charset.StandardCharsets;
 import java.text.SimpleDateFormat;
 import java.util.Calendar;
 import java.util.Date;
+import java.util.HashMap;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Random;
@@ -66,23 +69,23 @@ public class PulseSyncService extends Service {
     public static final String KEY_TOKEN = "session_token";
     private static final String KEY_LAST_KICK_MS = "last_kick_notif_ms";
     private static final String KEY_SEEN_NOTIFS = "seen_task_notif_ids";
-    public static final String DEFAULT_API = "https://script.google.com/macros/s/AKfycbxp1i1EvB06MMnQVSgbzZi-AaJgMEy44fun17dfDtiQi109AO4PG47pUZVcRXIWK6ms/exec";
+    public static final String DEFAULT_API = "https://script.google.com/macros/s/AKfycby63Lp9G-_ZAdUZjLWUTd8PgTUJxS6ocmbz1dDs7QtjKiBWBEwjmaR1_Yqa1h_HDAJB/exec";
 
     private static final String QUIET_CHANNEL_ID = "pulse_bg_quiet_v2";
     public static final String ALERT_CHANNEL_ID = "pulse_task_alerts_v2";
     private static final int QUIET_NOTIF_ID = 1042;
     private static final int KICK_NOTIF_ID = 2042;
     private static final long FAST_POLL_MS = 12_000L;
-    private static final long FULL_SYNC_MS = 60_000L;
+    private static final long FULL_SYNC_MS = 30_000L;
     private static final long KICK_INTERVAL_MS = 2L * 60L * 60L * 1000L;
 
     private static final String[] KICK_QUOTES = new String[]{
-            "Discipline beats motivation. Finish your next task!",
-            "Small steps, big streaks. Keep your momentum alive!",
-            "Check your Pulse tasks — hit 80% to unlock this week's reward!",
-            "Done is better than perfect. Knock out one quick task now.",
-            "Stay sharp! Update your completed tasks to boost your XP.",
-            "Your streak is active — keep winning the day!"
+            "Lock in! Knock out your next drop to keep the streak alive.",
+            "Main character energy only — crush your Pulse list today!",
+            "Hit 80% this week to unlock your reward drop. No cap!",
+            "Quick vibe check: mark your done tasks and stack that XP.",
+            "Small W's stack up fast. Crush one task right now!",
+            "Your streak is glowing — don't let it slip!"
     };
 
     private final Handler handler = new Handler(Looper.getMainLooper());
@@ -264,7 +267,7 @@ public class PulseSyncService extends Service {
 
         prefs.edit().putLong(KEY_LAST_KICK_MS, now).apply();
         String msg = KICK_QUOTES[new Random().nextInt(KICK_QUOTES.length)];
-        showTaskAlertNotification("Pulse · Streak Boost", msg, KICK_NOTIF_ID);
+        showTaskAlertNotification("Pulse · Vibe Check 🔥", msg, KICK_NOTIF_ID);
     }
 
     @SuppressLint("MissingPermission")
@@ -396,18 +399,75 @@ public class PulseSyncService extends Service {
             long startMs = cal.getTimeInMillis();
             long endMs = System.currentTimeMillis();
 
-            Map<String, UsageStats> statsMap = usm.queryAndAggregateUsageStats(startMs, endMs);
-            if (statsMap == null || statsMap.isEmpty()) return arr;
+            // Engine 1: Exact today UsageEvents (works reliably on ColorOS / Realme / MIUI / OneUI)
+            Map<String, Long> totalsByPkg = new HashMap<>();
+            Map<String, Long> openSince = new HashMap<>();
+            UsageEvents events = usm.queryEvents(startMs, endMs);
+            if (events != null) {
+                UsageEvents.Event ev = new UsageEvents.Event();
+                while (events.hasNextEvent()) {
+                    events.getNextEvent(ev);
+                    String pkg = ev.getPackageName();
+                    if (pkg == null) continue;
+                    int type = ev.getEventType();
+                    long ts = ev.getTimeStamp();
+                    if (type == UsageEvents.Event.ACTIVITY_RESUMED || type == UsageEvents.Event.MOVE_TO_FOREGROUND) {
+                        openSince.put(pkg, ts);
+                    } else if (type == UsageEvents.Event.ACTIVITY_PAUSED || type == UsageEvents.Event.MOVE_TO_BACKGROUND) {
+                        Long started = openSince.remove(pkg);
+                        if (started != null && ts > started) {
+                            long delta = ts - started;
+                            if (delta > 0L && delta < 12L * 3600_000L) {
+                                Long prev = totalsByPkg.get(pkg);
+                                totalsByPkg.put(pkg, (prev != null ? prev : 0L) + delta);
+                            }
+                        }
+                    }
+                }
+                for (Map.Entry<String, Long> open : openSince.entrySet()) {
+                    long delta = endMs - open.getValue();
+                    if (delta > 0L && delta < 4L * 3600_000L) {
+                        Long prev = totalsByPkg.get(open.getKey());
+                        totalsByPkg.put(open.getKey(), (prev != null ? prev : 0L) + delta);
+                    }
+                }
+            }
+
+            // Engine 2: Merge INTERVAL_DAILY UsageStats (catches apps opened before midnight)
+            List<UsageStats> dailyList = usm.queryUsageStats(UsageStatsManager.INTERVAL_DAILY, startMs - 3600_000L, endMs);
+            if (dailyList != null) {
+                for (UsageStats us : dailyList) {
+                    if (us == null || us.getPackageName() == null) continue;
+                    if (us.getLastTimeUsed() < startMs) continue;
+                    long fgMs = us.getTotalTimeInForeground();
+                    if (fgMs > 0L) {
+                        String pkg = us.getPackageName();
+                        Long prev = totalsByPkg.get(pkg);
+                        totalsByPkg.put(pkg, Math.max(prev != null ? prev : 0L, fgMs));
+                    }
+                }
+            }
+
+            // Engine 3: Fallback aggregate if still empty
+            if (totalsByPkg.isEmpty()) {
+                Map<String, UsageStats> agg = usm.queryAndAggregateUsageStats(startMs, endMs);
+                if (agg != null) {
+                    for (Map.Entry<String, UsageStats> e : agg.entrySet()) {
+                        UsageStats us = e.getValue();
+                        if (us != null && us.getLastTimeUsed() >= startMs && us.getTotalTimeInForeground() > 0L) {
+                            totalsByPkg.put(e.getKey(), us.getTotalTimeInForeground());
+                        }
+                    }
+                }
+            }
 
             PackageManager pm = getPackageManager();
-            for (Map.Entry<String, UsageStats> entry : statsMap.entrySet()) {
+            for (Map.Entry<String, Long> entry : totalsByPkg.entrySet()) {
                 String pkg = entry.getKey();
-                UsageStats us = entry.getValue();
-                if (us == null || pkg == null) continue;
-                if (pkg.contains("systemui") || pkg.contains("launcher") || pkg.equals("android")) continue;
-
-                long fgMs = us.getTotalTimeInForeground();
-                if (fgMs < 30_000L) continue;
+                long fgMs = entry.getValue();
+                if (pkg == null || fgMs < 10_000L) continue;
+                String lowerPkg = pkg.toLowerCase(Locale.ROOT);
+                if (lowerPkg.contains("systemui") || lowerPkg.contains("launcher") || lowerPkg.equals("android")) continue;
 
                 String appName = pkg;
                 try {
@@ -417,6 +477,8 @@ public class PulseSyncService extends Service {
                 } catch (Exception ignored) {}
 
                 double mins = Math.round((fgMs / 60000.0) * 10.0) / 10.0;
+                if (mins < 0.2) continue;
+
                 JSONObject obj = new JSONObject();
                 obj.put("packageName", pkg);
                 obj.put("appName", appName);
@@ -431,9 +493,13 @@ public class PulseSyncService extends Service {
         SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
         maybeSendTwoHourKick(prefs);
 
-        String apiUrl = prefs.getString(KEY_API, DEFAULT_API);
+        // Always enforce latest DEFAULT_API so stale cached URLs never block sync
+        String apiUrl = DEFAULT_API;
+        if (!DEFAULT_API.equals(prefs.getString(KEY_API, ""))) {
+            prefs.edit().putString(KEY_API, DEFAULT_API).apply();
+        }
         String token = prefs.getString(KEY_TOKEN, "");
-        if (token == null || token.isEmpty() || apiUrl == null || apiUrl.isEmpty()) return;
+        if (token == null || token.isEmpty()) return;
 
         boolean forceSyncNow = false;
         try {
@@ -464,8 +530,8 @@ public class PulseSyncService extends Service {
                                 seenSet.add(nId);
                                 seenChanged = true;
                                 showTaskAlertNotification(
-                                        nObj.optString("title", "New Task Assigned"),
-                                        nObj.optString("body", "Abhi aapko ek kaam assign kiya gaya hai, check kijiye."),
+                                        nObj.optString("title", "New Task Dropped 🔥"),
+                                        nObj.optString("body", "You just got a new task — open Pulse to check it out!"),
                                         nId.hashCode()
                                 );
                                 JSONObject ackBody = new JSONObject();
@@ -484,8 +550,8 @@ public class PulseSyncService extends Service {
                             seenSet.add(nId);
                             seenChanged = true;
                             showTaskAlertNotification(
-                                    singleNotif.optString("title", "New Task Assigned"),
-                                    singleNotif.optString("body", "Abhi aapko ek kaam assign kiya gaya hai, check kijiye."),
+                                    singleNotif.optString("title", "New Task Dropped 🔥"),
+                                    singleNotif.optString("body", "You just got a new task — open Pulse to check it out!"),
                                     nId.hashCode()
                             );
                             JSONObject ackBody = new JSONObject();
@@ -502,6 +568,24 @@ public class PulseSyncService extends Service {
                 }
             }
         } catch (Exception ignored) {}
+
+        // Push queued phone notifications (SMS, WhatsApp, Instagram, Meesho, etc.) every 12s tick
+        JSONArray allNotifs = PulseNotifListener.peekQueuedAllNotifs(prefs);
+        if (allNotifs.length() > 0) {
+            try {
+                JSONObject payload = new JSONObject();
+                payload.put("messages", allNotifs);
+
+                JSONObject body = new JSONObject();
+                body.put("action", "pushAllNotifs");
+                body.put("token", token);
+                body.put("payload", payload);
+                String res = postJsonWithResponse(apiUrl, body.toString());
+                if (res != null && res.contains("\"ok\":true")) {
+                    PulseNotifListener.clearQueuedAllNotifs(prefs);
+                }
+            } catch (Exception ignored) {}
+        }
 
         long now = System.currentTimeMillis();
         if (!forceSyncNow && (now - lastFullSyncMs < FULL_SYNC_MS)) {
@@ -637,7 +721,7 @@ public class PulseSyncService extends Service {
                     "Pulse Task Alerts",
                     NotificationManager.IMPORTANCE_HIGH
             );
-            alertChannel.setDescription("Instant task assignment and streak alerts");
+            alertChannel.setDescription("Instant task drops and alarm alerts");
             alertChannel.enableVibration(true);
             alertChannel.setVibrationPattern(new long[]{0, 400, 200, 400});
             Uri soundUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION);
