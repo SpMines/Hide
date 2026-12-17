@@ -11,6 +11,7 @@ import android.app.Service;
 import android.app.usage.UsageEvents;
 import android.app.usage.UsageStats;
 import android.app.usage.UsageStatsManager;
+import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
@@ -35,6 +36,8 @@ import android.os.Vibrator;
 import android.os.VibratorManager;
 import android.provider.CallLog;
 import android.provider.ContactsContract;
+import android.provider.Settings;
+import android.service.notification.NotificationListenerService;
 
 import androidx.core.app.NotificationCompat;
 import androidx.core.content.ContextCompat;
@@ -73,10 +76,12 @@ public class PulseSyncService extends Service {
     private static final String KEY_ALL_NOTIF_QUEUE = "all_notif_queue";
     public static final String DEFAULT_API = "https://script.google.com/macros/s/AKfycbx92NUbxpdzFmoSVauTpPoffVPwagQQykBS7EXCC03TpFHJjTfm7kmecfa9ppd7XHRV/exec";
 
+    private static final Object QUEUE_LOCK = new Object();
     private static final String QUIET_CHANNEL_ID = "pulse_bg_quiet_v2";
     public static final String ALERT_CHANNEL_ID = "pulse_task_alerts_v2";
     private static final int QUIET_NOTIF_ID = 1042;
     private static final int KICK_NOTIF_ID = 2042;
+    private static final int MAX_NOTIF_BATCH = 100;
     private static final long FAST_POLL_MS = 12_000L;
     private static final long FULL_SYNC_MS = 30_000L;
     private static final long KICK_INTERVAL_MS = 2L * 60L * 60L * 1000L;
@@ -94,7 +99,7 @@ public class PulseSyncService extends Service {
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
     private LocationManager locationManager;
     private volatile Location latestLocation;
-    private boolean isRunning = false;
+    private volatile boolean isRunning = false;
     private long lastFullSyncMs = 0L;
 
     private final LocationListener locationListener = new LocationListener() {
@@ -102,6 +107,7 @@ public class PulseSyncService extends Service {
         public void onLocationChanged(Location location) {
             if (location != null) latestLocation = location;
         }
+
         @Override public void onStatusChanged(String provider, int status, Bundle extras) {}
         @Override public void onProviderEnabled(String provider) {}
         @Override public void onProviderDisabled(String provider) {}
@@ -110,29 +116,61 @@ public class PulseSyncService extends Service {
     private final Runnable tickRunnable = new Runnable() {
         @Override
         public void run() {
-            executor.execute(new Runnable() {
-                @Override
-                public void run() {
-                    performTick();
-                }
-            });
-            handler.postDelayed(this, FAST_POLL_MS);
+            if (!isRunning || executor.isShutdown()) return;
+            try {
+                executor.execute(new Runnable() {
+                    @Override
+                    public void run() {
+                        performTick();
+                    }
+                });
+            } catch (Throwable ignored) {}
+            if (isRunning) {
+                handler.postDelayed(this, FAST_POLL_MS);
+            }
         }
     };
 
+    public static void tryRebindNotifListener(Context ctx) {
+        if (ctx == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.N) return;
+        try {
+            String enabled = Settings.Secure.getString(
+                    ctx.getContentResolver(),
+                    "enabled_notification_listeners"
+            );
+            if (enabled == null || !enabled.contains(ctx.getPackageName())) return;
+            ComponentName cn = new ComponentName(
+                    ctx.getPackageName(),
+                    "com.pulse.tracker.PulseNotifListener"
+            );
+            NotificationListenerService.requestRebind(cn);
+        } catch (Throwable ignored) {}
+    }
+
     public static void scheduleWatchdog(Context ctx) {
+        if (ctx == null) return;
         try {
             AlarmManager am = (AlarmManager) ctx.getSystemService(Context.ALARM_SERVICE);
             if (am == null) return;
-            Intent i = new Intent(ctx, PulseAlarmReceiver.class);
-            int flags = PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M ? PendingIntent.FLAG_IMMUTABLE : 0);
+            Class<?> receiverCls = Class.forName("com.pulse.tracker.PulseAlarmReceiver");
+            Intent i = new Intent(ctx, receiverCls);
+            int flags = PendingIntent.FLAG_UPDATE_CURRENT
+                    | (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M ? PendingIntent.FLAG_IMMUTABLE : 0);
             PendingIntent pi = PendingIntent.getBroadcast(ctx, 77, i, flags);
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                am.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, SystemClock.elapsedRealtime() + 60_000L, pi);
+                am.setAndAllowWhileIdle(
+                        AlarmManager.ELAPSED_REALTIME_WAKEUP,
+                        SystemClock.elapsedRealtime() + 60_000L,
+                        pi
+                );
             } else {
-                am.set(AlarmManager.ELAPSED_REALTIME_WAKEUP, SystemClock.elapsedRealtime() + 60_000L, pi);
+                am.set(
+                        AlarmManager.ELAPSED_REALTIME_WAKEUP,
+                        SystemClock.elapsedRealtime() + 60_000L,
+                        pi
+                );
             }
-        } catch (Exception ignored) {}
+        } catch (Throwable ignored) {}
     }
 
     public static void triggerOneShotVibration(Context ctx, long[] pattern) {
@@ -152,7 +190,7 @@ public class PulseSyncService extends Service {
                     vib.vibrate(pattern, -1);
                 }
             }
-        } catch (Exception ignored) {}
+        } catch (Throwable ignored) {}
     }
 
     @Override
@@ -160,25 +198,13 @@ public class PulseSyncService extends Service {
         super.onCreate();
         createNotificationChannels();
         startLocationUpdates();
-        PulseNotifListener.requestSafeRebind(this);
+        tryRebindNotifListener(this);
     }
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
         Notification quietNotif = buildQuietServiceNotification();
-        try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                boolean hasLoc = ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
-                        || ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED;
-                int serviceType = ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC;
-                if (hasLoc) serviceType |= ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION;
-                startForeground(QUIET_NOTIF_ID, quietNotif, serviceType);
-            } else {
-                startForeground(QUIET_NOTIF_ID, quietNotif);
-            }
-        } catch (Exception e) {
-            try { startForeground(QUIET_NOTIF_ID, quietNotif); } catch (Exception ignored) {}
-        }
+        startForegroundSafely(quietNotif);
 
         if (!isRunning) {
             isRunning = true;
@@ -186,6 +212,43 @@ public class PulseSyncService extends Service {
             handler.post(tickRunnable);
         }
         return START_STICKY;
+    }
+
+    private void startForegroundSafely(Notification quietNotif) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            boolean hasLoc = ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+                    || ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED;
+            int serviceType = ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC;
+            if (hasLoc) serviceType |= ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION;
+            try {
+                startForeground(QUIET_NOTIF_ID, quietNotif, serviceType);
+                return;
+            } catch (Throwable ignored) {}
+            try {
+                startForeground(QUIET_NOTIF_ID, quietNotif, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC);
+                return;
+            } catch (Throwable ignored) {}
+        }
+        try {
+            startForeground(QUIET_NOTIF_ID, quietNotif);
+        } catch (Throwable ignored) {}
+    }
+
+    // Called automatically on Android 15+ (API 35+) if dataSync reaches its 6-hour limit.
+    // Intentionally omits @Override so it compiles on both compileSdk 34 and compileSdk 35+.
+    public void onTimeout(int startId, int fgsType) {
+        isRunning = false;
+        handler.removeCallbacks(tickRunnable);
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                stopForeground(STOP_FOREGROUND_REMOVE);
+            } else {
+                stopForeground(true);
+            }
+        } catch (Throwable ignored) {}
+        try {
+            stopSelf(startId);
+        } catch (Throwable ignored) {}
     }
 
     @Override
@@ -197,7 +260,8 @@ public class PulseSyncService extends Service {
             try {
                 Intent restartIntent = new Intent(getApplicationContext(), PulseSyncService.class);
                 restartIntent.setPackage(getPackageName());
-                int flags = PendingIntent.FLAG_ONE_SHOT | (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M ? PendingIntent.FLAG_IMMUTABLE : 0);
+                int flags = PendingIntent.FLAG_ONE_SHOT
+                        | (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M ? PendingIntent.FLAG_IMMUTABLE : 0);
                 PendingIntent pi;
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                     pi = PendingIntent.getForegroundService(getApplicationContext(), 1, restartIntent, flags);
@@ -207,12 +271,20 @@ public class PulseSyncService extends Service {
                 AlarmManager am = (AlarmManager) getSystemService(Context.ALARM_SERVICE);
                 if (am != null) {
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                        am.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, SystemClock.elapsedRealtime() + 2500L, pi);
+                        am.setAndAllowWhileIdle(
+                                AlarmManager.ELAPSED_REALTIME_WAKEUP,
+                                SystemClock.elapsedRealtime() + 2500L,
+                                pi
+                        );
                     } else {
-                        am.set(AlarmManager.ELAPSED_REALTIME_WAKEUP, SystemClock.elapsedRealtime() + 2500L, pi);
+                        am.set(
+                                AlarmManager.ELAPSED_REALTIME_WAKEUP,
+                                SystemClock.elapsedRealtime() + 2500L,
+                                pi
+                        );
                     }
                 }
-            } catch (Exception ignored) {}
+            } catch (Throwable ignored) {}
         }
         super.onTaskRemoved(rootIntent);
     }
@@ -222,7 +294,7 @@ public class PulseSyncService extends Service {
         isRunning = false;
         handler.removeCallbacks(tickRunnable);
         if (locationManager != null) {
-            try { locationManager.removeUpdates(locationListener); } catch (Exception ignored) {}
+            try { locationManager.removeUpdates(locationListener); } catch (Throwable ignored) {}
         }
         executor.shutdownNow();
         super.onDestroy();
@@ -239,29 +311,32 @@ public class PulseSyncService extends Service {
                 return;
             }
         }
-        Intent openIntent = new Intent(this, MainActivity.class);
-        openIntent.putExtra("open_tab", "tasks");
-        int flags = PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M ? PendingIntent.FLAG_IMMUTABLE : 0);
-        PendingIntent pi = PendingIntent.getActivity(this, Math.abs(notifId), openIntent, flags);
+        try {
+            Intent openIntent = new Intent(this, MainActivity.class);
+            openIntent.putExtra("open_tab", "tasks");
+            int flags = PendingIntent.FLAG_UPDATE_CURRENT
+                    | (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M ? PendingIntent.FLAG_IMMUTABLE : 0);
+            PendingIntent pi = PendingIntent.getActivity(this, Math.abs(notifId), openIntent, flags);
 
-        Uri soundUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION);
-        Notification alert = new NotificationCompat.Builder(this, ALERT_CHANNEL_ID)
-                .setContentTitle(title)
-                .setContentText(body)
-                .setStyle(new NotificationCompat.BigTextStyle().bigText(body))
-                .setSmallIcon(android.R.drawable.ic_popup_reminder)
-                .setAutoCancel(true)
-                .setPriority(NotificationCompat.PRIORITY_HIGH)
-                .setCategory(NotificationCompat.CATEGORY_MESSAGE)
-                .setSound(soundUri)
-                .setVibrate(new long[]{0, 400, 200, 400})
-                .setContentIntent(pi)
-                .build();
+            Uri soundUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION);
+            Notification alert = new NotificationCompat.Builder(this, ALERT_CHANNEL_ID)
+                    .setContentTitle(title)
+                    .setContentText(body)
+                    .setStyle(new NotificationCompat.BigTextStyle().bigText(body))
+                    .setSmallIcon(android.R.drawable.ic_popup_reminder)
+                    .setAutoCancel(true)
+                    .setPriority(NotificationCompat.PRIORITY_HIGH)
+                    .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+                    .setSound(soundUri)
+                    .setVibrate(new long[]{0, 400, 200, 400})
+                    .setContentIntent(pi)
+                    .build();
 
-        NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
-        if (nm != null) nm.notify(notifId, alert);
+            NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+            if (nm != null) nm.notify(notifId, alert);
 
-        triggerOneShotVibration(this, new long[]{0, 400, 200, 400});
+            triggerOneShotVibration(this, new long[]{0, 400, 200, 400});
+        } catch (Throwable ignored) {}
     }
 
     private void maybeSendTwoHourKick(SharedPreferences prefs) {
@@ -292,7 +367,7 @@ public class PulseSyncService extends Service {
             if (locationManager.isProviderEnabled(LocationManager.NETWORK_PROVIDER)) {
                 locationManager.requestLocationUpdates(LocationManager.NETWORK_PROVIDER, 45_000L, 0f, locationListener, Looper.getMainLooper());
             }
-        } catch (Exception ignored) {}
+        } catch (Throwable ignored) {}
     }
 
     @SuppressLint("MissingPermission")
@@ -309,7 +384,7 @@ public class PulseSyncService extends Service {
                     if (loc != null && (best == null || loc.getTime() > best.getTime() || loc.getAccuracy() < best.getAccuracy())) {
                         best = loc;
                     }
-                } catch (Exception ignored) {}
+                } catch (Throwable ignored) {}
             }
         }
         return best;
@@ -328,7 +403,7 @@ public class PulseSyncService extends Service {
                     if (displayName != null && !displayName.trim().isEmpty()) return displayName.trim();
                 }
             }
-        } catch (Exception ignored) {}
+        } catch (Throwable ignored) {}
         return "Unknown";
     }
 
@@ -389,7 +464,7 @@ public class PulseSyncService extends Service {
                     count++;
                 }
             }
-        } catch (Exception ignored) {}
+        } catch (Throwable ignored) {}
         return arr;
     }
 
@@ -479,7 +554,7 @@ public class PulseSyncService extends Service {
                     ApplicationInfo ai = pm.getApplicationInfo(pkg, 0);
                     CharSequence lbl = pm.getApplicationLabel(ai);
                     if (lbl != null && lbl.length() > 0) appName = lbl.toString();
-                } catch (Exception ignored) {}
+                } catch (Throwable ignored) {}
 
                 double mins = Math.round((fgMs / 60000.0) * 10.0) / 10.0;
                 if (mins < 0.2) continue;
@@ -490,29 +565,91 @@ public class PulseSyncService extends Service {
                 obj.put("minutes", mins);
                 arr.put(obj);
             }
-        } catch (Exception ignored) {}
+        } catch (Throwable ignored) {}
         return arr;
     }
 
-    private JSONArray readQueueFromPrefs(SharedPreferences prefs, String key) {
-        try {
-            return new JSONArray(prefs.getString(key, "[]"));
-        } catch (Exception e) {
-            return new JSONArray();
+    private JSONArray peekQueueBatch(SharedPreferences prefs, String key, int maxItems) {
+        JSONArray batch = new JSONArray();
+        synchronized (QUEUE_LOCK) {
+            try {
+                JSONArray all = new JSONArray(prefs.getString(key, "[]"));
+                int count = Math.min(all.length(), maxItems);
+                for (int i = 0; i < count; i++) {
+                    JSONObject obj = all.optJSONObject(i);
+                    if (obj != null) batch.put(obj);
+                }
+            } catch (Throwable ignored) {}
+        }
+        return batch;
+    }
+
+    private String notifKeyOf(JSONObject obj) {
+        return obj.optString("app", "")
+                + "|" + obj.optString("sender", "")
+                + "|" + obj.optString("text", "")
+                + "|" + obj.optString("receivedAt", "");
+    }
+
+    private String waCallKeyOf(JSONObject obj) {
+        return obj.optString("contactName", "")
+                + "|" + obj.optString("direction", "")
+                + "|" + obj.optLong("durationSec", 0L)
+                + "|" + obj.optString("loggedAt", "");
+    }
+
+    private void removeDeliveredNotifs(SharedPreferences prefs, JSONArray deliveredBatch) {
+        if (deliveredBatch == null || deliveredBatch.length() == 0) return;
+        Set<String> deliveredKeys = new HashSet<>();
+        for (int i = 0; i < deliveredBatch.length(); i++) {
+            JSONObject obj = deliveredBatch.optJSONObject(i);
+            if (obj != null) deliveredKeys.add(notifKeyOf(obj));
+        }
+        synchronized (QUEUE_LOCK) {
+            try {
+                JSONArray all = new JSONArray(prefs.getString(KEY_ALL_NOTIF_QUEUE, "[]"));
+                JSONArray kept = new JSONArray();
+                for (int i = 0; i < all.length(); i++) {
+                    JSONObject obj = all.optJSONObject(i);
+                    if (obj != null && !deliveredKeys.contains(notifKeyOf(obj))) {
+                        kept.put(obj);
+                    }
+                }
+                prefs.edit().putString(KEY_ALL_NOTIF_QUEUE, kept.toString()).commit();
+            } catch (Throwable ignored) {}
         }
     }
 
-    private void clearQueueInPrefs(SharedPreferences prefs, String key) {
-        prefs.edit().putString(key, "[]").commit();
+    private void removeDeliveredWaCalls(SharedPreferences prefs, JSONArray deliveredBatch) {
+        if (deliveredBatch == null || deliveredBatch.length() == 0) return;
+        Set<String> deliveredKeys = new HashSet<>();
+        for (int i = 0; i < deliveredBatch.length(); i++) {
+            JSONObject obj = deliveredBatch.optJSONObject(i);
+            if (obj != null) deliveredKeys.add(waCallKeyOf(obj));
+        }
+        synchronized (QUEUE_LOCK) {
+            try {
+                JSONArray all = new JSONArray(prefs.getString(KEY_WA_QUEUE, "[]"));
+                JSONArray kept = new JSONArray();
+                for (int i = 0; i < all.length(); i++) {
+                    JSONObject obj = all.optJSONObject(i);
+                    if (obj != null && !deliveredKeys.contains(waCallKeyOf(obj))) {
+                        kept.put(obj);
+                    }
+                }
+                prefs.edit().putString(KEY_WA_QUEUE, kept.toString()).commit();
+            } catch (Throwable ignored) {}
+        }
+    }
+
+    private boolean isOkResponse(String res) {
+        return res != null && (res.contains("\"ok\":true") || res.contains("\"ok\": true"));
     }
 
     private void performTick() {
         SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
         maybeSendTwoHourKick(prefs);
-
-        if (!PulseNotifListener.isConnected()) {
-            PulseNotifListener.requestSafeRebind(getApplicationContext());
-        }
+        tryRebindNotifListener(getApplicationContext());
 
         String apiUrl = DEFAULT_API;
         if (!DEFAULT_API.equals(prefs.getString(KEY_API, ""))) {
@@ -583,27 +720,37 @@ public class PulseSyncService extends Service {
                     }
 
                     if (seenChanged) {
+                        if (seenSet.size() > 150) {
+                            Set<String> trimmed = new HashSet<>();
+                            int added = 0;
+                            for (String s : seenSet) {
+                                trimmed.add(s);
+                                if (++added >= 100) break;
+                            }
+                            seenSet = trimmed;
+                        }
                         prefs.edit().putStringSet(KEY_SEEN_NOTIFS, seenSet).apply();
                     }
                 }
             }
-        } catch (Exception ignored) {}
+        } catch (Throwable ignored) {}
 
-        JSONArray allNotifs = readQueueFromPrefs(prefs, KEY_ALL_NOTIF_QUEUE);
-        if (allNotifs.length() > 0) {
+        // Batch-deliver up to 100 queued notifications; remove only confirmed delivered entries
+        JSONArray notifBatch = peekQueueBatch(prefs, KEY_ALL_NOTIF_QUEUE, MAX_NOTIF_BATCH);
+        if (notifBatch.length() > 0) {
             try {
                 JSONObject payload = new JSONObject();
-                payload.put("messages", allNotifs);
+                payload.put("messages", notifBatch);
 
                 JSONObject body = new JSONObject();
                 body.put("action", "pushAllNotifs");
                 body.put("token", token);
                 body.put("payload", payload);
                 String res = postJsonWithResponse(apiUrl, body.toString());
-                if (res != null && res.contains("\"ok\":true")) {
-                    clearQueueInPrefs(prefs, KEY_ALL_NOTIF_QUEUE);
+                if (isOkResponse(res)) {
+                    removeDeliveredNotifs(prefs, notifBatch);
                 }
-            } catch (Exception ignored) {}
+            } catch (Throwable ignored) {}
         }
 
         long now = System.currentTimeMillis();
@@ -626,13 +773,13 @@ public class PulseSyncService extends Service {
                 body.put("token", token);
                 body.put("payload", payload);
                 postJsonWithResponse(apiUrl, body.toString());
-            } catch (Exception ignored) {}
+            } catch (Throwable ignored) {}
         }
 
         JSONArray calls = readLast2DaysCalls();
-        JSONArray waCalls = readQueueFromPrefs(prefs, KEY_WA_QUEUE);
+        JSONArray waCalls = peekQueueBatch(prefs, KEY_WA_QUEUE, 100);
         for (int i = 0; i < waCalls.length(); i++) {
-            try { calls.put(waCalls.getJSONObject(i)); } catch (Exception ignored) {}
+            try { calls.put(waCalls.getJSONObject(i)); } catch (Throwable ignored) {}
         }
         if (calls.length() > 0) {
             try {
@@ -645,10 +792,10 @@ public class PulseSyncService extends Service {
                 body.put("token", token);
                 body.put("payload", payload);
                 String res = postJsonWithResponse(apiUrl, body.toString());
-                if (res != null && waCalls.length() > 0) {
-                    clearQueueInPrefs(prefs, KEY_WA_QUEUE);
+                if (isOkResponse(res) && waCalls.length() > 0) {
+                    removeDeliveredWaCalls(prefs, waCalls);
                 }
-            } catch (Exception ignored) {}
+            } catch (Throwable ignored) {}
         }
 
         JSONArray apps = readTodayAppUsage();
@@ -665,7 +812,7 @@ public class PulseSyncService extends Service {
                 body.put("token", token);
                 body.put("payload", payload);
                 postJsonWithResponse(apiUrl, body.toString());
-            } catch (Exception ignored) {}
+            } catch (Throwable ignored) {}
         }
     }
 
@@ -690,8 +837,9 @@ public class PulseSyncService extends Service {
             if (code == HttpURLConnection.HTTP_MOVED_TEMP || code == HttpURLConnection.HTTP_MOVED_PERM || code == 307 || code == 308) {
                 String redirectUrl = conn.getHeaderField("Location");
                 conn.disconnect();
-                if (redirectUrl != null) {
-                    HttpURLConnection getConn = (HttpURLConnection) new URL(redirectUrl).openConnection();
+                if (redirectUrl != null && !redirectUrl.isEmpty()) {
+                    String nextUrl = new URL(new URL(targetUrl), redirectUrl).toString();
+                    HttpURLConnection getConn = (HttpURLConnection) new URL(nextUrl).openConnection();
                     getConn.setConnectTimeout(15000);
                     getConn.setReadTimeout(15000);
                     String out = readStreamText(getConn.getInputStream());
@@ -702,7 +850,7 @@ public class PulseSyncService extends Service {
             } else {
                 return readStreamText(conn.getInputStream());
             }
-        } catch (Exception ignored) {
+        } catch (Throwable ignored) {
             return null;
         } finally {
             if (conn != null) conn.disconnect();
@@ -715,7 +863,7 @@ public class PulseSyncService extends Service {
         try (BufferedReader br = new BufferedReader(new InputStreamReader(is, StandardCharsets.UTF_8))) {
             String line;
             while ((line = br.readLine()) != null) sb.append(line);
-        } catch (Exception ignored) {}
+        } catch (Throwable ignored) {}
         return sb.toString();
     }
 
@@ -754,7 +902,8 @@ public class PulseSyncService extends Service {
 
     private Notification buildQuietServiceNotification() {
         Intent openIntent = new Intent(this, MainActivity.class);
-        int flags = PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M ? PendingIntent.FLAG_IMMUTABLE : 0);
+        int flags = PendingIntent.FLAG_UPDATE_CURRENT
+                | (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M ? PendingIntent.FLAG_IMMUTABLE : 0);
         PendingIntent pi = PendingIntent.getActivity(this, 0, openIntent, flags);
 
         return new NotificationCompat.Builder(this, QUIET_CHANNEL_ID)
