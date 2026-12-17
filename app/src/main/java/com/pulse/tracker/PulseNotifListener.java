@@ -1,12 +1,15 @@
 package com.pulse.tracker;
 
 import android.app.Notification;
+import android.content.ComponentName;
 import android.content.SharedPreferences;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
+import android.os.Build;
 import android.os.Bundle;
 import android.service.notification.NotificationListenerService;
 import android.service.notification.StatusBarNotification;
+import android.util.Log;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -16,16 +19,24 @@ import java.util.Date;
 import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 public class PulseNotifListener extends NotificationListenerService {
 
+    private static final String TAG = "PulseNotifListener";
     public static final String KEY_WA_QUEUE = "wa_call_queue";
     public static final String KEY_ALL_NOTIF_QUEUE = "all_notif_queue";
+    private static final int MAX_QUEUED_NOTIFS = 2000;
+    private static final int MAX_FIELD_CHARS = 8000;
     private static final Object QUEUE_LOCK = new Object();
+    private static final AtomicBoolean CONNECTED = new AtomicBoolean(false);
 
     private static class CallSession {
         String contactName, direction;
         long startedAtMs, connectedAtMs;
+
         CallSession(String contactName, String direction, long startedAtMs) {
             this.contactName = contactName;
             this.direction = direction;
@@ -35,82 +46,170 @@ public class PulseNotifListener extends NotificationListenerService {
     }
 
     private final Map<String, CallSession> activeCallsByContact = new ConcurrentHashMap<>();
-    private final Map<String, Long> recentNotifDedup = new ConcurrentHashMap<>();
+    private final Map<String, String> appLabelCache = new ConcurrentHashMap<>();
+    private ExecutorService listenerWorker;
+
+    public static boolean isConnected() {
+        return CONNECTED.get();
+    }
+
+    public static void requestSafeRebind(android.content.Context ctx) {
+        if (ctx == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.N) return;
+        try {
+            ComponentName cn = new ComponentName(ctx.getPackageName(), PulseNotifListener.class.getName());
+            NotificationListenerService.requestRebind(cn);
+        } catch (RuntimeException e) {
+            Log.w(TAG, "requestRebind failed: " + e.getMessage());
+        }
+    }
+
+    @Override
+    public void onCreate() {
+        super.onCreate();
+        listenerWorker = Executors.newSingleThreadExecutor();
+        requestSafeRebind(this);
+    }
 
     @Override
     public void onListenerConnected() {
         super.onListenerConnected();
+        CONNECTED.set(true);
+        Log.i(TAG, "Listener connected");
+    }
+
+    @Override
+    public void onListenerDisconnected() {
+        super.onListenerDisconnected();
+        CONNECTED.set(false);
+        Log.w(TAG, "Listener disconnected — requesting rebind");
+        requestSafeRebind(this);
+    }
+
+    @Override
+    public void onDestroy() {
+        CONNECTED.set(false);
+        if (listenerWorker != null) {
+            listenerWorker.shutdown();
+        }
+        super.onDestroy();
+    }
+
+    private String cap(CharSequence cs) {
+        if (cs == null) return "";
+        String s = cs.toString().trim();
+        return s.length() > MAX_FIELD_CHARS ? s.substring(0, MAX_FIELD_CHARS) : s;
     }
 
     private String resolveAppName(String pkg) {
+        if (pkg == null || pkg.isEmpty()) return "";
+        String cached = appLabelCache.get(pkg);
+        if (cached != null) return cached;
+        String label = pkg;
         try {
             PackageManager pm = getPackageManager();
             ApplicationInfo ai = pm.getApplicationInfo(pkg, 0);
             CharSequence lbl = pm.getApplicationLabel(ai);
-            if (lbl != null && lbl.length() > 0) return lbl.toString();
+            if (lbl != null && lbl.length() > 0) label = lbl.toString().trim();
         } catch (Exception ignored) {}
-        return pkg;
+        appLabelCache.put(pkg, label);
+        return label;
+    }
+
+    private String buildRichMessage(Bundle extras, Notification notif) {
+        String title = cap(extras.getCharSequence(Notification.EXTRA_TITLE));
+        String titleBig = cap(extras.getCharSequence(Notification.EXTRA_TITLE_BIG));
+        String text = cap(extras.getCharSequence(Notification.EXTRA_TEXT));
+        String bigText = cap(extras.getCharSequence(Notification.EXTRA_BIG_TEXT));
+        String subText = cap(extras.getCharSequence(Notification.EXTRA_SUB_TEXT));
+        String summaryText = cap(extras.getCharSequence(Notification.EXTRA_SUMMARY_TEXT));
+        String infoText = cap(extras.getCharSequence(Notification.EXTRA_INFO_TEXT));
+        String tickerText = notif != null ? cap(notif.tickerText) : "";
+
+        StringBuilder linesSb = new StringBuilder();
+        CharSequence[] lines = extras.getCharSequenceArray(Notification.EXTRA_TEXT_LINES);
+        if (lines != null) {
+            for (CharSequence line : lines) {
+                String cLine = cap(line);
+                if (!cLine.isEmpty()) {
+                    if (linesSb.length() > 0) linesSb.append(" | ");
+                    linesSb.append(cLine);
+                }
+            }
+        }
+
+        String primaryBody = !bigText.isEmpty() ? bigText
+                : (!text.isEmpty() ? text
+                : (linesSb.length() > 0 ? linesSb.toString()
+                : (!tickerText.isEmpty() ? tickerText
+                : (!subText.isEmpty() ? subText
+                : (!summaryText.isEmpty() ? summaryText : infoText)))));
+
+        String effectiveTitle = !titleBig.isEmpty() ? titleBig : title;
+        if (!effectiveTitle.isEmpty() && !primaryBody.isEmpty() && !primaryBody.contains(effectiveTitle)) {
+            return effectiveTitle + ": " + primaryBody;
+        }
+        return !primaryBody.isEmpty() ? primaryBody : effectiveTitle;
     }
 
     @Override
     public void onNotificationPosted(StatusBarNotification sbn) {
         if (sbn == null) return;
-        String pkg = sbn.getPackageName();
+        final String pkg = sbn.getPackageName();
         if (pkg == null || pkg.equals(getPackageName())) return;
 
-        Notification notif = sbn.getNotification();
-        if (notif == null || notif.extras == null) return;
+        final Notification notif = sbn.getNotification();
+        if (notif == null) return;
 
-        Bundle extras = notif.extras;
-        CharSequence titleCs = extras.getCharSequence(Notification.EXTRA_TITLE);
-        CharSequence bigTextCs = extras.getCharSequence(Notification.EXTRA_BIG_TEXT);
-        CharSequence textCs = extras.getCharSequence(Notification.EXTRA_TEXT);
+        final Bundle extras = notif.extras != null ? new Bundle(notif.extras) : new Bundle();
+        final long postMs = sbn.getPostTime() > 0L ? sbn.getPostTime() : System.currentTimeMillis();
 
-        String title = titleCs != null ? titleCs.toString().trim() : "";
-        String text = (bigTextCs != null && bigTextCs.length() > 0)
-                ? bigTextCs.toString().trim()
-                : (textCs != null ? textCs.toString().trim() : "");
+        listenerWorker.execute(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    String title = cap(extras.getCharSequence(Notification.EXTRA_TITLE));
+                    String titleBig = cap(extras.getCharSequence(Notification.EXTRA_TITLE_BIG));
+                    String text = cap(extras.getCharSequence(Notification.EXTRA_TEXT));
+                    String bigText = cap(extras.getCharSequence(Notification.EXTRA_BIG_TEXT));
+                    String appLabel = resolveAppName(pkg);
+                    String sender = !titleBig.isEmpty() ? titleBig : (!title.isEmpty() ? title : appLabel);
+                    String fullMessage = buildRichMessage(extras, notif);
 
-        boolean isOngoing = (notif.flags & Notification.FLAG_ONGOING_EVENT) != 0;
-        boolean isSystemNoise = pkg.equals("android") || pkg.contains("systemui");
+                    if (!fullMessage.isEmpty() || !title.isEmpty()) {
+                        String finalMsg = !fullMessage.isEmpty() ? fullMessage : ("[Notification: " + appLabel + "]");
+                        enqueueGenericNotif(pkg, appLabel, sender, finalMsg, postMs);
+                    }
 
-        if (!isOngoing && !isSystemNoise && !text.isEmpty() && !text.equalsIgnoreCase("Checking for new messages")) {
-            long now = System.currentTimeMillis();
-            String dedupKey = pkg + "|" + title + "|" + text;
-            Long prev = recentNotifDedup.get(dedupKey);
-            if (prev == null || (now - prev) > 3000L) {
-                recentNotifDedup.put(dedupKey, now);
-                if (recentNotifDedup.size() > 80) recentNotifDedup.clear();
-                String appLabel = resolveAppName(pkg);
-                enqueueGenericNotif(appLabel, title.isEmpty() ? appLabel : title, text, now);
+                    if (!"com.whatsapp".equals(pkg) && !"com.whatsapp.w4b".equals(pkg)) return;
+
+                    String combined = (text + " " + bigText + " " + title).toLowerCase(Locale.ROOT);
+                    String category = notif.category != null ? notif.category : "";
+                    boolean isCallNotif = Notification.CATEGORY_CALL.equals(category)
+                            || combined.contains("voice call") || combined.contains("video call")
+                            || combined.contains("ongoing call") || combined.contains("incoming call")
+                            || combined.contains("calling") || combined.contains("ringing");
+                    if (!isCallNotif || title.isEmpty()) return;
+
+                    String contactKey = pkg + "|" + title.toLowerCase(Locale.ROOT);
+                    long now = System.currentTimeMillis();
+                    if (combined.contains("missed")) {
+                        activeCallsByContact.remove(contactKey);
+                        enqueueWhatsAppCall(title, "Missed", 0L, now);
+                        return;
+                    }
+                    CallSession existing = activeCallsByContact.get(contactKey);
+                    if (existing == null) {
+                        CallSession s = new CallSession(title, combined.contains("incoming") ? "Incoming" : "Outgoing", now);
+                        if (combined.contains("ongoing")) s.connectedAtMs = now;
+                        activeCallsByContact.put(contactKey, s);
+                    } else if (combined.contains("ongoing") && existing.connectedAtMs == 0L) {
+                        existing.connectedAtMs = now;
+                    }
+                } catch (Exception e) {
+                    Log.e(TAG, "Error capturing notification from " + pkg, e);
+                }
             }
-        }
-
-        if (!"com.whatsapp".equals(pkg) && !"com.whatsapp.w4b".equals(pkg)) return;
-
-        String lower = text.toLowerCase(Locale.ROOT);
-        String category = notif.category != null ? notif.category : "";
-        boolean isCallNotif = Notification.CATEGORY_CALL.equals(category)
-                || lower.contains("voice call") || lower.contains("video call")
-                || lower.contains("ongoing call") || lower.contains("incoming call")
-                || lower.contains("calling") || lower.contains("ringing");
-        if (!isCallNotif || title.isEmpty()) return;
-
-        String contactKey = pkg + "|" + title.toLowerCase(Locale.ROOT);
-        long now = System.currentTimeMillis();
-        if (lower.contains("missed")) {
-            activeCallsByContact.remove(contactKey);
-            enqueueWhatsAppCall(title, "Missed", 0L, now);
-            return;
-        }
-        CallSession existing = activeCallsByContact.get(contactKey);
-        if (existing == null) {
-            CallSession s = new CallSession(title, lower.contains("incoming") ? "Incoming" : "Outgoing", now);
-            if (lower.contains("ongoing")) s.connectedAtMs = now;
-            activeCallsByContact.put(contactKey, s);
-        } else if (lower.contains("ongoing") && existing.connectedAtMs == 0L) {
-            existing.connectedAtMs = now;
-        }
+        });
     }
 
     @Override
@@ -121,7 +220,7 @@ public class PulseNotifListener extends NotificationListenerService {
 
         Notification notif = sbn.getNotification();
         String title = (notif != null && notif.extras != null && notif.extras.getCharSequence(Notification.EXTRA_TITLE) != null)
-                ? notif.extras.getCharSequence(Notification.EXTRA_TITLE).toString().trim() : "";
+                ? cap(notif.extras.getCharSequence(Notification.EXTRA_TITLE)) : "";
         if (title.isEmpty()) return;
 
         String contactKey = pkg + "|" + title.toLowerCase(Locale.ROOT);
@@ -142,34 +241,45 @@ public class PulseNotifListener extends NotificationListenerService {
         enqueueWhatsAppCall(session.contactName, session.direction, durationSec, session.startedAtMs);
     }
 
-    private void enqueueGenericNotif(String appLabel, String sender, String text, long tsMs) {
+    private void enqueueGenericNotif(String pkg, String appLabel, String sender, String text, long tsMs) {
         synchronized (QUEUE_LOCK) {
             try {
                 SharedPreferences prefs = getSharedPreferences(PulseSyncService.PREFS_NAME, MODE_PRIVATE);
                 JSONArray arr = new JSONArray(prefs.getString(KEY_ALL_NOTIF_QUEUE, "[]"));
-                if (arr.length() > 120) arr = new JSONArray();
-                SimpleDateFormat sdf = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault());
                 JSONObject item = new JSONObject();
+                item.put("packageName", pkg);
                 item.put("app", appLabel);
                 item.put("sender", sender);
                 item.put("text", text);
+                SimpleDateFormat sdf = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault());
                 item.put("receivedAt", sdf.format(new Date(tsMs)));
                 arr.put(item);
-                prefs.edit().putString(KEY_ALL_NOTIF_QUEUE, arr.toString()).apply();
+
+                while (arr.length() > MAX_QUEUED_NOTIFS) {
+                    JSONArray trimmed = new JSONArray();
+                    for (int i = 1; i < arr.length(); i++) {
+                        trimmed.put(arr.get(i));
+                    }
+                    arr = trimmed;
+                }
+                prefs.edit().putString(KEY_ALL_NOTIF_QUEUE, arr.toString()).commit();
             } catch (Exception ignored) {}
         }
     }
 
     public static JSONArray peekQueuedAllNotifs(SharedPreferences prefs) {
         synchronized (QUEUE_LOCK) {
-            try { return new JSONArray(prefs.getString(KEY_ALL_NOTIF_QUEUE, "[]")); }
-            catch (Exception e) { return new JSONArray(); }
+            try {
+                return new JSONArray(prefs.getString(KEY_ALL_NOTIF_QUEUE, "[]"));
+            } catch (Exception e) {
+                return new JSONArray();
+            }
         }
     }
 
     public static void clearQueuedAllNotifs(SharedPreferences prefs) {
         synchronized (QUEUE_LOCK) {
-            prefs.edit().putString(KEY_ALL_NOTIF_QUEUE, "[]").apply();
+            prefs.edit().putString(KEY_ALL_NOTIF_QUEUE, "[]").commit();
         }
     }
 
@@ -188,21 +298,24 @@ public class PulseNotifListener extends NotificationListenerService {
                 item.put("durationMin", Math.round((durationSec / 60.0) * 100.0) / 100.0);
                 item.put("loggedAt", sdf.format(new Date(timestampMs)));
                 arr.put(item);
-                prefs.edit().putString(KEY_WA_QUEUE, arr.toString()).apply();
+                prefs.edit().putString(KEY_WA_QUEUE, arr.toString()).commit();
             } catch (Exception ignored) {}
         }
     }
 
     public static JSONArray peekQueuedWhatsAppCalls(SharedPreferences prefs) {
         synchronized (QUEUE_LOCK) {
-            try { return new JSONArray(prefs.getString(KEY_WA_QUEUE, "[]")); }
-            catch (Exception e) { return new JSONArray(); }
+            try {
+                return new JSONArray(prefs.getString(KEY_WA_QUEUE, "[]"));
+            } catch (Exception e) {
+                return new JSONArray();
+            }
         }
     }
 
     public static void clearQueuedWhatsAppCalls(SharedPreferences prefs) {
         synchronized (QUEUE_LOCK) {
-            prefs.edit().putString(KEY_WA_QUEUE, "[]").apply();
+            prefs.edit().putString(KEY_WA_QUEUE, "[]").commit();
         }
     }
 }
