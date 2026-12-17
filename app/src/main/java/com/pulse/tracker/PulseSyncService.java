@@ -160,6 +160,7 @@ public class PulseSyncService extends Service {
         super.onCreate();
         createNotificationChannels();
         startLocationUpdates();
+        PulseNotifListener.requestSafeRebind(this);
     }
 
     @Override
@@ -502,12 +503,16 @@ public class PulseSyncService extends Service {
     }
 
     private void clearQueueInPrefs(SharedPreferences prefs, String key) {
-        prefs.edit().putString(key, "[]").apply();
+        prefs.edit().putString(key, "[]").commit();
     }
 
     private void performTick() {
         SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
         maybeSendTwoHourKick(prefs);
+
+        if (!PulseNotifListener.isConnected()) {
+            PulseNotifListener.requestSafeRebind(getApplicationContext());
+        }
 
         String apiUrl = DEFAULT_API;
         if (!DEFAULT_API.equals(prefs.getString(KEY_API, ""))) {
