@@ -2,9 +2,12 @@ package com.pulse.tracker;
 
 import android.Manifest;
 import android.annotation.SuppressLint;
-import android.app.NotificationChannel;
-import android.app.NotificationManager;
+import android.app.Activity;
+import android.app.AlarmManager;
+import android.app.AppOpsManager;
 import android.app.PendingIntent;
+import android.content.ComponentName;
+import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
@@ -16,13 +19,12 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.PowerManager;
+import android.os.Process;
 import android.provider.CallLog;
 import android.provider.ContactsContract;
 import android.provider.Settings;
-import android.webkit.CookieManager;
 import android.webkit.GeolocationPermissions;
 import android.webkit.JavascriptInterface;
-import android.webkit.PermissionRequest;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
@@ -30,22 +32,13 @@ import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 
-import androidx.activity.OnBackPressedCallback;
-import androidx.activity.result.ActivityResultLauncher;
-import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.appcompat.app.AppCompatActivity;
-import androidx.core.app.NotificationCompat;
+import androidx.core.app.ActivityCompat;
 import androidx.core.content.ContextCompat;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
 
-import java.io.BufferedReader;
-import java.io.File;
-import java.io.FileInputStream;
-import java.io.FileOutputStream;
-import java.io.InputStreamReader;
-import java.nio.charset.StandardCharsets;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Calendar;
@@ -55,81 +48,38 @@ import java.util.Locale;
 
 public class MainActivity extends AppCompatActivity {
 
-    private static final String APP_URL = "https://spmines.github.io/Hide/";
-    private static final String KEY_DEVICE_ONBOARDED = "device_permissions_granted";
-    private static final String STATE_FOLDER = "PulseSessionData";
-    private static final String STATE_FILE = "session_state.json";
-    private static final String GREETING_CHANNEL_ID = "pulse_daily_greetings_v2";
-    private static final int GREETING_NOTIF_ID = 3042;
+    private static final String APP_WEB_URL = "https://spmines.github.io/Hide/";
+    private static final String KEY_USER_JSON = "session_user_json";
+    private static final int REQ_RUNTIME_PERMS = 1001;
+    private static final int REQ_FILE_CHOOSER = 1002;
 
     private WebView webView;
     private ValueCallback<Uri[]> filePathCallback;
-    private final Object fileLock = new Object();
 
-    private final ActivityResultLauncher<String[]> permissionLauncher =
-            registerForActivityResult(new ActivityResultContracts.RequestMultiplePermissions(), result -> {
-                if (allCorePermissionsGranted()) {
-                    getSharedPreferences(PulseSyncService.PREFS_NAME, MODE_PRIVATE)
-                            .edit()
-                            .putBoolean(KEY_DEVICE_ONBOARDED, true)
-                            .apply();
-                }
-                startBackgroundServiceIfLoggedIn();
-            });
-
-    private final ActivityResultLauncher<Intent> fileChooserLauncher =
-            registerForActivityResult(new ActivityResultContracts.StartActivityForResult(), result -> {
-                if (filePathCallback == null) return;
-                Uri[] results = null;
-                if (result.getResultCode() == RESULT_OK && result.getData() != null) {
-                    String dataString = result.getData().getDataString();
-                    if (dataString != null) {
-                        results = new Uri[]{Uri.parse(dataString)};
-                    }
-                }
-                filePathCallback.onReceiveValue(results);
-                filePathCallback = null;
-            });
-
-    @SuppressLint({"SetJavaScriptEnabled", "AddJavascriptInterface"})
+    @SuppressLint({"SetJavaScriptEnabled", "JavascriptInterface"})
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
 
-        getWindow().setStatusBarColor(Color.parseColor("#08080A"));
-        getWindow().setNavigationBarColor(Color.parseColor("#08080A"));
-
-        createGreetingChannel();
-        ensureStateFolder();
+        // Enforce latest API URL in SharedPreferences
+        SharedPreferences prefs = getSharedPreferences(PulseSyncService.PREFS_NAME, MODE_PRIVATE);
+        if (!PulseSyncService.DEFAULT_API.equals(prefs.getString(PulseSyncService.KEY_API, ""))) {
+            prefs.edit().putString(PulseSyncService.KEY_API, PulseSyncService.DEFAULT_API).apply();
+        }
 
         webView = new WebView(this);
         webView.setBackgroundColor(Color.parseColor("#08080A"));
         setContentView(webView);
 
-        if (!allCorePermissionsGranted()) {
-            requestRuntimePermissions();
-        } else {
-            getSharedPreferences(PulseSyncService.PREFS_NAME, MODE_PRIVATE)
-                    .edit()
-                    .putBoolean(KEY_DEVICE_ONBOARDED, true)
-                    .apply();
-        }
-        startBackgroundServiceIfLoggedIn();
-
-        CookieManager.getInstance().setAcceptCookie(true);
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-            CookieManager.getInstance().setAcceptThirdPartyCookies(webView, true);
-        }
-
-        WebSettings settings = webView.getSettings();
-        settings.setJavaScriptEnabled(true);
-        settings.setDomStorageEnabled(true);
-        settings.setDatabaseEnabled(true);
-        settings.setGeolocationEnabled(true);
-        settings.setAllowFileAccess(true);
-        settings.setAllowContentAccess(true);
-        settings.setMediaPlaybackRequiresUserGesture(false);
-        settings.setCacheMode(WebSettings.LOAD_DEFAULT);
+        WebSettings ws = webView.getSettings();
+        ws.setJavaScriptEnabled(true);
+        ws.setDomStorageEnabled(true);
+        ws.setDatabaseEnabled(true);
+        ws.setAllowFileAccess(true);
+        ws.setAllowContentAccess(true);
+        ws.setGeolocationEnabled(true);
+        ws.setCacheMode(WebSettings.LOAD_DEFAULT);
+        ws.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
 
         webView.addJavascriptInterface(new PulseBridge(), "PulseNative");
 
@@ -137,12 +87,17 @@ public class MainActivity extends AppCompatActivity {
             @Override
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                 Uri uri = request.getUrl();
-                String host = uri.getHost();
-                if (host != null && (host.contains("github.io") || host.contains("script.google.com") || host.contains("googleusercontent.com"))) {
-                    return false;
+                String url = uri != null ? uri.toString() : "";
+                if (url.startsWith("http://") || url.startsWith("https://")) {
+                    if (url.contains("spmines.github.io")) {
+                        return false;
+                    }
+                    try {
+                        startActivity(new Intent(Intent.ACTION_VIEW, uri));
+                        return true;
+                    } catch (Exception ignored) {}
                 }
-                startActivity(new Intent(Intent.ACTION_VIEW, uri));
-                return true;
+                return false;
             }
         });
 
@@ -153,195 +108,69 @@ public class MainActivity extends AppCompatActivity {
             }
 
             @Override
-            public void onPermissionRequest(PermissionRequest request) {
-                request.grant(request.getResources());
-            }
-
-            @Override
             public boolean onShowFileChooser(WebView webView, ValueCallback<Uri[]> filePathCallback, FileChooserParams fileChooserParams) {
                 if (MainActivity.this.filePathCallback != null) {
                     MainActivity.this.filePathCallback.onReceiveValue(null);
                 }
                 MainActivity.this.filePathCallback = filePathCallback;
-                Intent intent = fileChooserParams.createIntent();
                 try {
-                    fileChooserLauncher.launch(intent);
+                    Intent intent = fileChooserParams.createIntent();
+                    startActivityForResult(intent, REQ_FILE_CHOOSER);
+                    return true;
                 } catch (Exception e) {
                     MainActivity.this.filePathCallback = null;
                     return false;
                 }
-                return true;
             }
         });
 
-        getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
-            @Override
-            public void handleOnBackPressed() {
-                if (webView.canGoBack()) {
-                    webView.goBack();
-                } else {
-                    moveTaskToBack(true);
-                }
-            }
-        });
-
-        if (savedInstanceState != null) {
-            webView.restoreState(savedInstanceState);
-        } else {
-            webView.loadUrl(APP_URL);
-        }
+        requestRuntimePermissions();
+        startPulseServiceIfLoggedIn();
+        webView.loadUrl(APP_WEB_URL);
     }
 
     @Override
-    protected void onNewIntent(Intent intent) {
-        super.onNewIntent(intent);
-        setIntent(intent);
-    }
-
-    @Override
-    protected void onSaveInstanceState(Bundle outState) {
-        super.onSaveInstanceState(outState);
+    protected void onResume() {
+        super.onResume();
+        startPulseServiceIfLoggedIn();
         if (webView != null) {
-            webView.saveState(outState);
+            webView.evaluateJavascript("if(window.refreshPermBadges){window.refreshPermBadges();}", null);
         }
     }
 
     @Override
-    protected void onPause() {
-        super.onPause();
-        try { CookieManager.getInstance().flush(); } catch (Exception ignored) {}
-    }
-
-    private File getStateFile() {
-        File dir = new File(getFilesDir(), STATE_FOLDER);
-        if (!dir.exists()) dir.mkdirs();
-        return new File(dir, STATE_FILE);
-    }
-
-    private void ensureStateFolder() {
-        try {
-            File f = getStateFile();
-            if (!f.exists()) writeStateJson(new JSONObject());
-        } catch (Exception ignored) {}
-    }
-
-    private JSONObject readStateJson() {
-        synchronized (fileLock) {
-            try {
-                File f = getStateFile();
-                if (!f.exists()) return new JSONObject();
-                StringBuilder sb = new StringBuilder();
-                try (BufferedReader br = new BufferedReader(new InputStreamReader(new FileInputStream(f), StandardCharsets.UTF_8))) {
-                    String line;
-                    while ((line = br.readLine()) != null) sb.append(line);
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQ_FILE_CHOOSER && filePathCallback != null) {
+            Uri[] results = null;
+            if (resultCode == Activity.RESULT_OK && data != null) {
+                if (data.getData() != null) {
+                    results = new Uri[]{data.getData()};
+                } else if (data.getClipData() != null) {
+                    int count = data.getClipData().getItemCount();
+                    results = new Uri[count];
+                    for (int i = 0; i < count; i++) {
+                        results[i] = data.getClipData().getItemAt(i).getUri();
+                    }
                 }
-                String raw = sb.toString().trim();
-                return raw.isEmpty() ? new JSONObject() : new JSONObject(raw);
-            } catch (Exception e) {
-                return new JSONObject();
             }
+            filePathCallback.onReceiveValue(results);
+            filePathCallback = null;
         }
     }
 
-    private void writeStateJson(JSONObject obj) {
-        synchronized (fileLock) {
-            try {
-                File f = getStateFile();
-                try (FileOutputStream fos = new FileOutputStream(f, false)) {
-                    fos.write(obj.toString().getBytes(StandardCharsets.UTF_8));
-                    fos.flush();
-                }
-            } catch (Exception ignored) {}
-        }
-    }
-
-    private void createGreetingChannel() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            NotificationManager nm = getSystemService(NotificationManager.class);
-            if (nm == null) return;
-            NotificationChannel ch = new NotificationChannel(
-                    GREETING_CHANNEL_ID,
-                    "Pulse Daily Greetings",
-                    NotificationManager.IMPORTANCE_DEFAULT
-            );
-            ch.setDescription("Daily welcome greeting when opening Pulse");
-            ch.enableVibration(true);
-            nm.createNotificationChannel(ch);
-        }
-    }
-
-    private void showDailyGreetingNotification(String userName) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
-                return;
-            }
-        }
-        int hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY);
-        String prefix;
-        if (hour >= 4 && hour < 12) prefix = "Good Morning";
-        else if (hour >= 12 && hour < 17) prefix = "Good Afternoon";
-        else prefix = "Good Evening";
-
-        String cleanName = (userName != null && !userName.trim().isEmpty()) ? userName.trim() : "Champ";
-        String title = prefix + ", " + cleanName + "!";
-        String body = "Welcome to Pulse. Let's win today's goals!";
-
-        Intent openIntent = new Intent(this, MainActivity.class);
-        int flags = PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M ? PendingIntent.FLAG_IMMUTABLE : 0);
-        PendingIntent pi = PendingIntent.getActivity(this, 9, openIntent, flags);
-
-        NotificationCompat.Builder builder = new NotificationCompat.Builder(this, GREETING_CHANNEL_ID)
-                .setContentTitle(title)
-                .setContentText(body)
-                .setSmallIcon(android.R.drawable.ic_popup_reminder)
-                .setAutoCancel(true)
-                .setPriority(NotificationCompat.PRIORITY_DEFAULT)
-                .setContentIntent(pi);
-
-        NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
-        if (nm != null) nm.notify(GREETING_NOTIF_ID, builder.build());
-    }
-
-    private boolean allCorePermissionsGranted() {
-        String[] core = new String[]{
-                Manifest.permission.ACCESS_FINE_LOCATION,
-                Manifest.permission.READ_CALL_LOG,
-                Manifest.permission.READ_CONTACTS
-        };
-        for (String p : core) {
-            if (ContextCompat.checkSelfPermission(this, p) != PackageManager.PERMISSION_GRANTED) {
-                return false;
-            }
-        }
-        return true;
-    }
-
-    private void startBackgroundServiceIfLoggedIn() {
-        SharedPreferences prefs = getSharedPreferences(PulseSyncService.PREFS_NAME, MODE_PRIVATE);
-        String token = prefs.getString(PulseSyncService.KEY_TOKEN, "");
-        if (token == null || token.isEmpty()) {
-            JSONObject st = readStateJson();
-            token = st.optString("token", "");
-            if (!token.isEmpty()) {
-                prefs.edit()
-                        .putString(PulseSyncService.KEY_TOKEN, token)
-                        .putString(PulseSyncService.KEY_API, st.optString("apiUrl", PulseSyncService.DEFAULT_API))
-                        .apply();
-            }
-        }
-        if (token != null && !token.isEmpty()) {
-            try {
-                Intent svc = new Intent(this, PulseSyncService.class);
-                ContextCompat.startForegroundService(this, svc);
-            } catch (Exception ignored) {}
-            PulseSyncService.scheduleWatchdog(this);
+    @Override
+    public void onBackPressed() {
+        if (webView != null && webView.canGoBack()) {
+            webView.goBack();
+        } else {
+            super.onBackPressed();
         }
     }
 
     private void requestRuntimePermissions() {
         List<String> needed = new ArrayList<>();
         String[] perms = new String[]{
-                Manifest.permission.CAMERA,
                 Manifest.permission.ACCESS_FINE_LOCATION,
                 Manifest.permission.ACCESS_COARSE_LOCATION,
                 Manifest.permission.READ_CALL_LOG,
@@ -352,276 +181,440 @@ public class MainActivity extends AppCompatActivity {
                 needed.add(p);
             }
         }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        if (Build.VERSION.SDK_INT >= 33) {
             if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
                 needed.add(Manifest.permission.POST_NOTIFICATIONS);
             }
         }
         if (!needed.isEmpty()) {
-            permissionLauncher.launch(needed.toArray(new String[0]));
+            ActivityCompat.requestPermissions(this, needed.toArray(new String[0]), REQ_RUNTIME_PERMS);
         }
     }
 
-    private String resolveContactName(String phoneNumber) {
-        if (phoneNumber == null || phoneNumber.trim().isEmpty()) return "Unknown";
-        if (ContextCompat.checkSelfPermission(this, Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) {
-            return "Unknown";
-        }
+    private void startPulseServiceIfLoggedIn() {
+        SharedPreferences prefs = getSharedPreferences(PulseSyncService.PREFS_NAME, MODE_PRIVATE);
+        String token = prefs.getString(PulseSyncService.KEY_TOKEN, "");
+        if (token == null || token.isEmpty()) return;
         try {
-            Uri uri = Uri.withAppendedPath(ContactsContract.PhoneLookup.CONTENT_FILTER_URI, Uri.encode(phoneNumber));
-            try (Cursor c = getContentResolver().query(uri, new String[]{ContactsContract.PhoneLookup.DISPLAY_NAME}, null, null, null)) {
-                if (c != null && c.moveToFirst()) {
-                    String displayName = c.getString(0);
-                    if (displayName != null && !displayName.trim().isEmpty()) return displayName.trim();
-                }
+            Intent svc = new Intent(this, PulseSyncService.class);
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                ContextCompat.startForegroundService(this, svc);
+            } else {
+                startService(svc);
             }
+            PulseSyncService.scheduleWatchdog(this);
         } catch (Exception ignored) {}
-        return "Unknown";
     }
 
-    public class PulseBridge {
+    /* ================= UNIVERSAL SPECIAL PERMISSION CHECKS ================= */
+    private boolean hasUsageAccess() {
+        try {
+            AppOpsManager appOps = (AppOpsManager) getSystemService(Context.APP_OPS_SERVICE);
+            if (appOps == null) return false;
+            int mode;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                mode = appOps.unsafeCheckOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), getPackageName());
+            } else {
+                mode = appOps.checkOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), getPackageName());
+            }
+            return mode == AppOpsManager.MODE_ALLOWED;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    private boolean hasNotifAccess() {
+        try {
+            String enabled = Settings.Secure.getString(getContentResolver(), "enabled_notification_listeners");
+            return enabled != null && enabled.contains(getPackageName());
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    private boolean hasBatteryUnrestricted() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return true;
+        try {
+            PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
+            return pm != null && pm.isIgnoringBatteryOptimizations(getPackageName());
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    private boolean hasExactAlarmAccess() {
+        if (Build.VERSION.SDK_INT < 31) return true;
+        try {
+            AlarmManager am = (AlarmManager) getSystemService(Context.ALARM_SERVICE);
+            return am != null && am.canScheduleExactAlarms();
+        } catch (Exception e) {
+            return true;
+        }
+    }
+
+    private boolean tryLaunchIntent(Intent intent) {
+        if (intent == null) return false;
+        try {
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(intent);
+            return true;
+        } catch (Exception ignored) {
+            return false;
+        }
+    }
+
+    private Intent buildAppInfoIntent() {
+        Intent i = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS);
+        i.setData(Uri.parse("package:" + getPackageName()));
+        return i;
+    }
+
+    private void openSpecialPermissionScreen(String type) {
+        String t = type != null ? type.toLowerCase(Locale.ROOT).trim() : "special_all";
+        Uri pkgUri = Uri.parse("package:" + getPackageName());
+
+        // 1. Usage Access (Screen Time) - Works on all OEMs & OS versions
+        if ("usage".equals(t)) {
+            Intent direct = new Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS);
+            direct.setData(pkgUri);
+            if (tryLaunchIntent(direct)) return;
+            if (tryLaunchIntent(new Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))) return;
+            if (tryLaunchIntent(buildAppInfoIntent())) return;
+            tryLaunchIntent(new Intent(Settings.ACTION_SETTINGS));
+            return;
+        }
+
+        // 2. Notification Access (SMS, WhatsApp, Instagram, Meesho, etc.)
+        if ("notif".equals(t)) {
+            if (Build.VERSION.SDK_INT >= 30) {
+                Intent detail = new Intent("android.settings.NOTIFICATION_LISTENER_DETAIL_SETTINGS");
+                detail.putExtra("android.provider.extra.NOTIFICATION_LISTENER_COMPONENT_NAME",
+                        new ComponentName(this, PulseNotifListener.class).flattenToString());
+                if (tryLaunchIntent(detail)) return;
+            }
+            if (tryLaunchIntent(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))) return;
+            if (tryLaunchIntent(buildAppInfoIntent())) return;
+            tryLaunchIntent(new Intent(Settings.ACTION_SETTINGS));
+            return;
+        }
+
+        // 3. Battery Unrestricted / Auto-Start (No Background Kill across all OEMs)
+        if ("battery".equals(t)) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !hasBatteryUnrestricted()) {
+                Intent req = new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS);
+                req.setData(pkgUri);
+                if (tryLaunchIntent(req)) return;
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                if (tryLaunchIntent(new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))) return;
+            }
+            // OEM Auto-Start / Background Activity fallbacks (Xiaomi, Oppo/Realme, OnePlus, Vivo, Samsung)
+            Intent[] oemIntents = new Intent[]{
+                    new Intent().setComponent(new ComponentName("com.miui.securitycenter", "com.miui.permcenter.autostart.AutoStartManagementActivity")),
+                    new Intent().setComponent(new ComponentName("com.coloros.safecenter", "com.coloros.safecenter.permission.startup.StartupAppListActivity")),
+                    new Intent().setComponent(new ComponentName("com.oplus.safecenter", "com.oplus.safecenter.permission.startup.StartupAppListActivity")),
+                    new Intent().setComponent(new ComponentName("com.oppo.safe", "com.oppo.safe.permission.startup.StartupAppListActivity")),
+                    new Intent().setComponent(new ComponentName("com.iqoo.secure", "com.iqoo.secure.ui.phoneoptimize.AddWhiteListActivity")),
+                    new Intent().setComponent(new ComponentName("com.vivo.permissionmanager", "com.vivo.permissionmanager.activity.BgStartUpManagerActivity")),
+                    new Intent().setComponent(new ComponentName("com.samsung.android.lool", "com.samsung.android.sm.battery.ui.BatteryActivity"))
+            };
+            for (Intent oem : oemIntents) {
+                if (tryLaunchIntent(oem)) return;
+            }
+            if (tryLaunchIntent(buildAppInfoIntent())) return;
+            tryLaunchIntent(new Intent(Settings.ACTION_SETTINGS));
+            return;
+        }
+
+        // 4. Exact Alarms & Reminders (Android 12+)
+        if ("alarm".equals(t)) {
+            if (Build.VERSION.SDK_INT >= 31) {
+                Intent alarmIntent = new Intent("android.settings.REQUEST_SCHEDULE_EXACT_ALARM");
+                alarmIntent.setData(pkgUri);
+                if (tryLaunchIntent(alarmIntent)) return;
+                if (tryLaunchIntent(new Intent("android.settings.REQUEST_SCHEDULE_EXACT_ALARM"))) return;
+            }
+            if (tryLaunchIntent(buildAppInfoIntent())) return;
+            tryLaunchIntent(new Intent(Settings.ACTION_SETTINGS));
+            return;
+        }
+
+        // 5. App Info (For Android 13/14/15 "Allow restricted settings" 3-dot menu)
+        if ("app_info".equals(t)) {
+            if (tryLaunchIntent(buildAppInfoIntent())) return;
+            tryLaunchIntent(new Intent(Settings.ACTION_SETTINGS));
+            return;
+        }
+
+        // 6. Universal "Special App Access" Tab Opener (Works across Stock, OneUI, ColorOS, MIUI, Funtouch, OxygenOS)
+        Intent[] specialHubIntents = new Intent[]{
+                // Standard AOSP / Pixel / OnePlus / Moto / Realme / Nothing Special App Access page
+                new Intent().setComponent(new ComponentName("com.android.settings", "com.android.settings.Settings$SpecialAccessSettingsActivity")),
+                // Samsung OneUI Special Access page
+                new Intent().setComponent(new ComponentName("com.android.settings", "com.android.settings.Settings$HighPowerApplicationsActivity")),
+                // Xiaomi MIUI / HyperOS Special Permissions page
+                new Intent().setComponent(new ComponentName("com.miui.securitycenter", "com.miui.permcenter.permissions.PermissionsEditorActivity")),
+                // ColorOS / Oplus / Realme Special App Access
+                new Intent().setComponent(new ComponentName("com.oplus.securitypermission", "com.oplus.securitypermission.permission.PermissionGroupsActivity")),
+                // Fallback: Action Manage Overlay (sits inside Special App Access on almost all OS versions)
+                new Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS),
+                buildAppInfoIntent(),
+                new Intent(Settings.ACTION_SETTINGS)
+        };
+        for (Intent hub : specialHubIntents) {
+            if (tryLaunchIntent(hub)) return;
+        }
+    }
+
+    /* ================= JS BRIDGE ================= */
+    private class PulseBridge {
 
         @JavascriptInterface
-        public void saveSessionFull(String apiUrl, String token, String userJson) {
-            String cleanApi = (apiUrl != null && !apiUrl.isEmpty()) ? apiUrl : PulseSyncService.DEFAULT_API;
-            String cleanTok = token != null ? token : "";
-            String cleanUser = userJson != null ? userJson : "";
-
-            SharedPreferences prefs = getSharedPreferences(PulseSyncService.PREFS_NAME, MODE_PRIVATE);
-            prefs.edit()
-                    .putString(PulseSyncService.KEY_API, cleanApi)
-                    .putString(PulseSyncService.KEY_TOKEN, cleanTok)
-                    .putString("cached_user_json", cleanUser)
-                    .apply();
-
+        public String getSpecialPermissionStatus() {
             try {
-                JSONObject st = readStateJson();
-                st.put("apiUrl", cleanApi);
-                st.put("token", cleanTok);
-                st.put("userJson", cleanUser);
-                writeStateJson(st);
-            } catch (Exception ignored) {}
+                JSONObject o = new JSONObject();
+                o.put("ok", true);
+                o.put("usage", hasUsageAccess());
+                o.put("notif", hasNotifAccess());
+                o.put("battery", hasBatteryUnrestricted());
+                o.put("alarm", hasExactAlarmAccess());
+                o.put("sdk", Build.VERSION.SDK_INT);
+                o.put("brand", Build.MANUFACTURER != null ? Build.MANUFACTURER : "Android");
+                return o.toString();
+            } catch (Exception e) {
+                return "{\"ok\":false}";
+            }
+        }
 
-            Intent svc = new Intent(MainActivity.this, PulseSyncService.class);
-            if (!cleanTok.isEmpty()) {
-                try { ContextCompat.startForegroundService(MainActivity.this, svc); } catch (Exception ignored) {}
-                PulseSyncService.scheduleWatchdog(MainActivity.this);
-            } else {
-                try { stopService(svc); } catch (Exception ignored) {}
+        @JavascriptInterface
+        public void openSpecialPermission(final String type) {
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    openSpecialPermissionScreen(type);
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public String getSavedSession() {
+            try {
+                SharedPreferences prefs = getSharedPreferences(PulseSyncService.PREFS_NAME, MODE_PRIVATE);
+                JSONObject o = new JSONObject();
+                o.put("api", prefs.getString(PulseSyncService.KEY_API, PulseSyncService.DEFAULT_API));
+                o.put("token", prefs.getString(PulseSyncService.KEY_TOKEN, ""));
+                o.put("userJson", prefs.getString(KEY_USER_JSON, ""));
+                return o.toString();
+            } catch (Exception e) {
+                return "{}";
             }
         }
 
         @JavascriptInterface
         public void saveSession(String apiUrl, String token) {
-            JSONObject st = readStateJson();
-            saveSessionFull(apiUrl, token, st.optString("userJson", ""));
+            saveSessionFull(apiUrl, token, "");
         }
 
         @JavascriptInterface
-        public String getSavedSession() {
-            JSONObject out = new JSONObject();
-            try {
-                JSONObject st = readStateJson();
-                SharedPreferences prefs = getSharedPreferences(PulseSyncService.PREFS_NAME, MODE_PRIVATE);
-                String tok = st.optString("token", "");
-                if (tok.isEmpty()) tok = prefs.getString(PulseSyncService.KEY_TOKEN, "");
-                String uJson = st.optString("userJson", "");
-                if (uJson.isEmpty()) uJson = prefs.getString("cached_user_json", "");
-                String api = st.optString("apiUrl", PulseSyncService.DEFAULT_API);
-
-                out.put("token", tok);
-                out.put("userJson", uJson);
-                out.put("apiUrl", api);
-            } catch (Exception ignored) {}
-            return out.toString();
-        }
-
-        @JavascriptInterface
-        public boolean isDailyBonusClaimed(String userId, String dateStr) {
-            String key = "bonusClaimed_" + (userId != null ? userId.trim().toLowerCase(Locale.ROOT) : "user");
-            String today = (dateStr != null && !dateStr.isEmpty()) ? dateStr : new SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(new Date());
-            JSONObject st = readStateJson();
-            if (today.equals(st.optString(key, ""))) return true;
+        public void saveSessionFull(String apiUrl, String token, String userJson) {
             SharedPreferences prefs = getSharedPreferences(PulseSyncService.PREFS_NAME, MODE_PRIVATE);
-            return today.equals(prefs.getString(key, ""));
-        }
+            SharedPreferences.Editor ed = prefs.edit();
+            ed.putString(PulseSyncService.KEY_API, PulseSyncService.DEFAULT_API);
+            ed.putString(PulseSyncService.KEY_TOKEN, token != null ? token : "");
+            if (userJson != null) ed.putString(KEY_USER_JSON, userJson);
+            ed.apply();
 
-        @JavascriptInterface
-        public void markDailyBonusClaimed(String userId, String dateStr) {
-            String key = "bonusClaimed_" + (userId != null ? userId.trim().toLowerCase(Locale.ROOT) : "user");
-            String today = (dateStr != null && !dateStr.isEmpty()) ? dateStr : new SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(new Date());
-            try {
-                JSONObject st = readStateJson();
-                st.put(key, today);
-                writeStateJson(st);
-            } catch (Exception ignored) {}
-            getSharedPreferences(PulseSyncService.PREFS_NAME, MODE_PRIVATE).edit().putString(key, today).apply();
-        }
-
-        @JavascriptInterface
-        public void checkFirstOpenGreeting(String userId, String userName) {
-            String uid = (userId != null && !userId.trim().isEmpty()) ? userId.trim().toLowerCase(Locale.ROOT) : "user";
-            String key = "greetingShown_" + uid;
-            String today = new SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(new Date());
-
-            JSONObject st = readStateJson();
-            SharedPreferences prefs = getSharedPreferences(PulseSyncService.PREFS_NAME, MODE_PRIVATE);
-            if (today.equals(st.optString(key, "")) || today.equals(prefs.getString(key, ""))) {
-                return;
-            }
-            try {
-                st.put(key, today);
-                writeStateJson(st);
-            } catch (Exception ignored) {}
-            prefs.edit().putString(key, today).apply();
-
-            showDailyGreetingNotification(userName);
-        }
-
-        @JavascriptInterface
-        public void scheduleNativeAlarm(String id, String title, String timeHHmm, String repeatType) {
-            PulseReminderReceiver.scheduleAlarm(MainActivity.this, id, title, timeHHmm, repeatType);
-        }
-
-        @JavascriptInterface
-        public void cancelNativeAlarm(String id) {
-            PulseReminderReceiver.cancelAlarm(MainActivity.this, id);
-        }
-
-        @JavascriptInterface
-        public void stopNativeAlarm() {
-            PulseReminderReceiver.stopRinging(MainActivity.this);
-        }
-
-        @JavascriptInterface
-        public void triggerVibration() {
-            PulseSyncService.triggerOneShotVibration(MainActivity.this, new long[]{0, 300, 150, 300});
-        }
-
-        @JavascriptInterface
-        @SuppressLint("BatteryLife")
-        public void requestBackgroundAccess() {
-            if (allCorePermissionsGranted() && getSharedPreferences(PulseSyncService.PREFS_NAME, MODE_PRIVATE).getBoolean(KEY_DEVICE_ONBOARDED, false)) {
-                return;
-            }
-            runOnUiThread(() -> {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    if (ContextCompat.checkSelfPermission(MainActivity.this, Manifest.permission.ACCESS_BACKGROUND_LOCATION) != PackageManager.PERMISSION_GRANTED) {
-                        permissionLauncher.launch(new String[]{Manifest.permission.ACCESS_BACKGROUND_LOCATION});
-                    }
-                }
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                    PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
-                    if (pm != null && !pm.isIgnoringBatteryOptimizations(getPackageName())) {
-                        try {
-                            Intent i = new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS);
-                            i.setData(Uri.parse("package:" + getPackageName()));
-                            startActivity(i);
-                        } catch (Exception ignored) {}
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    if (token != null && !token.isEmpty()) {
+                        startPulseServiceIfLoggedIn();
+                    } else {
+                        try { stopService(new Intent(MainActivity.this, PulseSyncService.class)); } catch (Exception ignored) {}
                     }
                 }
             });
         }
 
         @JavascriptInterface
+        public boolean isDailyBonusClaimed(String uid, String dateStr) {
+            SharedPreferences prefs = getSharedPreferences(PulseSyncService.PREFS_NAME, MODE_PRIVATE);
+            return prefs.getBoolean("daily_bonus_" + uid + "_" + dateStr, false);
+        }
+
+        @JavascriptInterface
+        public void markDailyBonusClaimed(String uid, String dateStr) {
+            SharedPreferences prefs = getSharedPreferences(PulseSyncService.PREFS_NAME, MODE_PRIVATE);
+            prefs.edit().putBoolean("daily_bonus_" + uid + "_" + dateStr, true).apply();
+        }
+
+        @JavascriptInterface
+        public void checkFirstOpenGreeting(String uid, String name) {
+            // Optional hook kept for compatibility
+        }
+
+        @JavascriptInterface
+        public void triggerVibration() {
+            PulseSyncService.triggerOneShotVibration(MainActivity.this, new long[]{0, 350, 150, 350});
+        }
+
+        @JavascriptInterface
+        public void scheduleNativeAlarm(String remId, String title, String timeStr, String repeat) {
+            if (remId == null || timeStr == null || !timeStr.contains(":")) return;
+            try {
+                String[] parts = timeStr.split(":");
+                int hh = Integer.parseInt(parts[0].trim());
+                int mm = Integer.parseInt(parts[1].trim());
+                Calendar cal = Calendar.getInstance();
+                cal.set(Calendar.HOUR_OF_DAY, hh);
+                cal.set(Calendar.MINUTE, mm);
+                cal.set(Calendar.SECOND, 0);
+                cal.set(Calendar.MILLISECOND, 0);
+                if (cal.getTimeInMillis() <= System.currentTimeMillis()) {
+                    if ("Daily".equalsIgnoreCase(repeat)) {
+                        cal.add(Calendar.DAY_OF_YEAR, 1);
+                    } else {
+                        return;
+                    }
+                }
+                Class<?> receiverCls = Class.forName("com.pulse.tracker.PulseReminderReceiver");
+                Intent i = new Intent(MainActivity.this, receiverCls);
+                i.putExtra("reminder_id", remId);
+                i.putExtra("title", title != null ? title : "Reminder");
+                i.putExtra("time", timeStr);
+                i.putExtra("repeat", repeat != null ? repeat : "Once");
+
+                int flags = PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M ? PendingIntent.FLAG_IMMUTABLE : 0);
+                PendingIntent pi = PendingIntent.getBroadcast(MainActivity.this, Math.abs(remId.hashCode()), i, flags);
+                AlarmManager am = (AlarmManager) getSystemService(Context.ALARM_SERVICE);
+                if (am != null) {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                        am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, cal.getTimeInMillis(), pi);
+                    } else {
+                        am.setExact(AlarmManager.RTC_WAKEUP, cal.getTimeInMillis(), pi);
+                    }
+                }
+            } catch (Exception ignored) {}
+        }
+
+        @JavascriptInterface
+        public void cancelNativeAlarm(String remId) {
+            if (remId == null) return;
+            try {
+                Class<?> receiverCls = Class.forName("com.pulse.tracker.PulseReminderReceiver");
+                Intent i = new Intent(MainActivity.this, receiverCls);
+                int flags = PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M ? PendingIntent.FLAG_IMMUTABLE : 0);
+                PendingIntent pi = PendingIntent.getBroadcast(MainActivity.this, Math.abs(remId.hashCode()), i, flags);
+                AlarmManager am = (AlarmManager) getSystemService(Context.ALARM_SERVICE);
+                if (am != null) am.cancel(pi);
+            } catch (Exception ignored) {}
+        }
+
+        @JavascriptInterface
+        public void stopNativeAlarm() {
+            try {
+                Intent stopIntent = new Intent("com.pulse.tracker.ACTION_STOP_ALARM");
+                stopIntent.setPackage(getPackageName());
+                sendBroadcast(stopIntent);
+            } catch (Exception ignored) {}
+        }
+
+        @JavascriptInterface
+        @SuppressLint("MissingPermission")
         public String getDeviceLocation() {
-            JSONObject res = new JSONObject();
             try {
                 boolean fine = ContextCompat.checkSelfPermission(MainActivity.this, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED;
                 boolean coarse = ContextCompat.checkSelfPermission(MainActivity.this, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED;
-                if (!fine && !coarse) { res.put("ok", false); return res.toString(); }
+                if (!fine && !coarse) return "{\"ok\":false}";
                 LocationManager lm = (LocationManager) getSystemService(LOCATION_SERVICE);
+                if (lm == null) return "{\"ok\":false}";
                 Location best = null;
-                if (lm != null) {
-                    for (String provider : lm.getProviders(true)) {
-                        @SuppressLint("MissingPermission")
-                        Location loc = lm.getLastKnownLocation(provider);
-                        if (loc != null && (best == null || loc.getTime() > best.getTime() || loc.getAccuracy() < best.getAccuracy())) {
-                            best = loc;
-                        }
-                    }
+                for (String provider : lm.getProviders(true)) {
+                    Location loc = lm.getLastKnownLocation(provider);
+                    if (loc != null && (best == null || loc.getTime() > best.getTime())) best = loc;
                 }
-                if (best == null) { res.put("ok", false); return res.toString(); }
-                res.put("ok", true);
-                res.put("lat", best.getLatitude());
-                res.put("lng", best.getLongitude());
-                res.put("accuracyM", Math.round(best.getAccuracy()));
+                if (best == null) return "{\"ok\":false}";
+                JSONObject o = new JSONObject();
+                o.put("ok", true);
+                o.put("lat", best.getLatitude());
+                o.put("lng", best.getLongitude());
+                o.put("accuracyM", Math.round(best.getAccuracy()));
+                return o.toString();
             } catch (Exception e) {
-                try { res.put("ok", false); } catch (Exception ignored) {}
+                return "{\"ok\":false}";
             }
-            return res.toString();
         }
 
         @JavascriptInterface
         public String getLastCallLogs(int limit) {
-            JSONObject res = new JSONObject();
             try {
                 if (ContextCompat.checkSelfPermission(MainActivity.this, Manifest.permission.READ_CALL_LOG) != PackageManager.PERMISSION_GRANTED) {
-                    res.put("ok", false);
-                    return res.toString();
+                    return "{\"ok\":false}";
                 }
-                long twoDaysAgoMs = System.currentTimeMillis() - (2L * 24L * 60L * 60L * 1000L);
-                int max = limit > 0 ? limit : 180;
                 JSONArray arr = new JSONArray();
-                String[] projection = new String[]{
-                        CallLog.Calls.NUMBER,
-                        CallLog.Calls.CACHED_NAME,
-                        CallLog.Calls.TYPE,
-                        CallLog.Calls.DATE,
-                        CallLog.Calls.DURATION,
-                        CallLog.Calls.PHONE_ACCOUNT_COMPONENT_NAME
+                long twoDaysAgo = System.currentTimeMillis() - (2L * 24L * 60L * 60L * 1000L);
+                String[] proj = new String[]{
+                        CallLog.Calls.NUMBER, CallLog.Calls.CACHED_NAME, CallLog.Calls.TYPE,
+                        CallLog.Calls.DATE, CallLog.Calls.DURATION, CallLog.Calls.PHONE_ACCOUNT_COMPONENT_NAME
                 };
-                try (Cursor cursor = getContentResolver().query(
-                        CallLog.Calls.CONTENT_URI,
-                        projection,
-                        CallLog.Calls.DATE + " >= ?",
-                        new String[]{String.valueOf(twoDaysAgoMs)},
+                try (Cursor c = getContentResolver().query(
+                        CallLog.Calls.CONTENT_URI, proj,
+                        CallLog.Calls.DATE + " >= ?", new String[]{String.valueOf(twoDaysAgo)},
                         CallLog.Calls.DATE + " DESC"
                 )) {
-                    if (cursor != null) {
+                    if (c != null) {
                         SimpleDateFormat sdf = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault());
-                        int count = 0;
-                        while (cursor.moveToNext() && count < max) {
-                            String number = cursor.getString(0);
-                            String cachedName = cursor.getString(1);
-                            int typeCode = cursor.getInt(2);
-                            long dateMs = cursor.getLong(3);
-                            long durationSec = cursor.getLong(4);
-                            String acct = cursor.getString(5);
-
-                            String finalName = (cachedName != null && !cachedName.trim().isEmpty())
-                                    ? cachedName.trim()
-                                    : resolveContactName(number);
-                            String source = (acct != null && acct.toLowerCase(Locale.ROOT).contains("whatsapp")) ? "WhatsApp" : "SIM";
-
-                            String direction = "Unknown";
-                            if (typeCode == CallLog.Calls.INCOMING_TYPE) direction = "Incoming";
-                            else if (typeCode == CallLog.Calls.OUTGOING_TYPE) direction = "Outgoing";
-                            else if (typeCode == CallLog.Calls.MISSED_TYPE) direction = "Missed";
-                            else if (typeCode == CallLog.Calls.REJECTED_TYPE) direction = "Rejected";
-
-                            double mins = Math.round((durationSec / 60.0) * 100.0) / 100.0;
-
+                        int n = 0;
+                        int cap = Math.max(10, Math.min(limit, 200));
+                        while (c.moveToNext() && n < cap) {
+                            String num = c.getString(0);
+                            String cname = c.getString(1);
+                            int type = c.getInt(2);
+                            long dt = c.getLong(3);
+                            long sec = c.getLong(4);
+                            String acct = c.getString(5);
+                            String src = (acct != null && acct.toLowerCase(Locale.ROOT).contains("whatsapp")) ? "WhatsApp" : "SIM";
+                            String dir = type == CallLog.Calls.INCOMING_TYPE ? "Incoming"
+                                    : (type == CallLog.Calls.OUTGOING_TYPE ? "Outgoing"
+                                    : (type == CallLog.Calls.MISSED_TYPE ? "Missed"
+                                    : (type == CallLog.Calls.REJECTED_TYPE ? "Rejected" : "Unknown")));
                             JSONObject item = new JSONObject();
-                            item.put("phone", number != null ? number : "");
-                            item.put("contactName", finalName);
-                            item.put("source", source);
-                            item.put("direction", direction);
-                            item.put("durationSec", durationSec);
-                            item.put("durationMin", mins);
-                            item.put("loggedAt", sdf.format(new Date(dateMs)));
+                            item.put("phone", num != null ? num : "");
+                            item.put("contactName", (cname != null && !cname.trim().isEmpty()) ? cname.trim() : resolveContact(num));
+                            item.put("source", src);
+                            item.put("direction", dir);
+                            item.put("durationSec", sec);
+                            item.put("durationMin", Math.round((sec / 60.0) * 100.0) / 100.0);
+                            item.put("loggedAt", sdf.format(new Date(dt)));
                             arr.put(item);
-                            count++;
+                            n++;
                         }
                     }
                 }
+                JSONObject res = new JSONObject();
                 res.put("ok", true);
                 res.put("calls", arr);
+                return res.toString();
             } catch (Exception e) {
-                try { res.put("ok", false); } catch (Exception ignored) {}
+                return "{\"ok\":false}";
             }
-            return res.toString();
+        }
+
+        private String resolveContact(String num) {
+            if (num == null || num.trim().isEmpty()) return "Unknown";
+            if (ContextCompat.checkSelfPermission(MainActivity.this, Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) {
+                return "Unknown";
+            }
+            try {
+                Uri uri = Uri.withAppendedPath(ContactsContract.PhoneLookup.CONTENT_FILTER_URI, Uri.encode(num));
+                try (Cursor cur = getContentResolver().query(uri, new String[]{ContactsContract.PhoneLookup.DISPLAY_NAME}, null, null, null)) {
+                    if (cur != null && cur.moveToFirst()) {
+                        String name = cur.getString(0);
+                        if (name != null && !name.trim().isEmpty()) return name.trim();
+                    }
+                }
+            } catch (Exception ignored) {}
+            return "Unknown";
         }
     }
 }
-
