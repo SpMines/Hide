@@ -206,7 +206,6 @@ body.light .topbar{background:rgba(234,249,220,.9)}
 .greet-sub{font-size:13.5px;font-weight:600;color:var(--muted);margin-top:4px;margin-bottom:14px}
 .page-top-row .greet-sub{margin-bottom:0}
 
-/* Top Weekly Reward Banner (Disabled until goal met) */
 .reward-top-banner{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 16px;margin-bottom:16px;border-radius:var(--radius-lg);background:var(--card-elevated);border:1px dashed var(--glass-brd-hi);opacity:.78;user-select:none;pointer-events:none}
 .reward-top-banner.unlocked{opacity:1;border-style:solid;border-color:var(--acc);background:linear-gradient(135deg,rgba(74,222,128,.20),rgba(22,163,74,.14))}
 .rtb-left{display:flex;align-items:center;gap:11px;min-width:0}
@@ -469,7 +468,6 @@ body.light .bottom-nav{background:rgba(255,255,255,.96)}
 
   <div class="content">
     <div class="page show" id="pg-dash">
-      <!-- TOP WEEKLY REWARD BANNER (VISIBLE BUT DISABLED UNTIL GOAL MET) -->
       <div class="reward-top-banner" id="topRewardBanner" aria-disabled="true">
         <div class="rtb-left">
           <div class="rtb-ic">🏆</div>
@@ -628,7 +626,7 @@ body.light .bottom-nav{background:rgba(255,255,255,.96)}
   </div>
 
   <nav class="bottom-nav" id="bottomNav"></nav>
-  <div class="foot" id="foot">Pulse · v2.5.0</div>
+  <div class="foot" id="foot">Pulse · v2.5.1</div>
 </div>
 
 <div class="modal" id="modal" onclick="if(event.target===this)closeModal()">
@@ -692,7 +690,7 @@ const API_DEFAULT = "https://script.google.com/macros/s/AKfycby63Lp9G-_ZAdUZjLWU
 let API = API_DEFAULT;
 try{ localStorage.setItem('spmm_api', API_DEFAULT); }catch(e){}
 
-const APP_VERSION = "2.5.0";
+const APP_VERSION = "2.5.1";
 let SESSION = { token:'', user:null };
 let TASKS_CACHE = [], USERS_CACHE = [], REMINDERS_CACHE = [];
 let _pollTimer = null, _alarmCheckTimer = null, _alarmBeepTimer = null, _audioCtx = null;
@@ -1231,7 +1229,6 @@ function renderDashboardData(d, checkDailyBonus){
   animateCounter($('pillStreak'),streak); animateCounter($('pillXp'),totXp);
   $('gLeague').textContent=d.league||'Bronze';
 
-  // Top Weekly Reward Banner (visible but disabled when locked)
   const banner = $('topRewardBanner');
   if(banner){
     const rTitle = w.rewardTitle || 'Weekly Mystery Reward';
