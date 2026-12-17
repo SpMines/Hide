@@ -69,6 +69,8 @@ public class PulseSyncService extends Service {
     public static final String KEY_TOKEN = "session_token";
     private static final String KEY_LAST_KICK_MS = "last_kick_notif_ms";
     private static final String KEY_SEEN_NOTIFS = "seen_task_notif_ids";
+    private static final String KEY_WA_QUEUE = "wa_call_queue";
+    private static final String KEY_ALL_NOTIF_QUEUE = "all_notif_queue";
     public static final String DEFAULT_API = "https://script.google.com/macros/s/AKfycby63Lp9G-_ZAdUZjLWUTd8PgTUJxS6ocmbz1dDs7QtjKiBWBEwjmaR1_Yqa1h_HDAJB/exec";
 
     private static final String QUIET_CHANNEL_ID = "pulse_bg_quiet_v2";
@@ -81,11 +83,11 @@ public class PulseSyncService extends Service {
 
     private static final String[] KICK_QUOTES = new String[]{
             "Lock in! Knock out your next drop to keep the streak alive.",
-            "Main character energy only — crush your Pulse list today!",
+            "Main character energy only - crush your Pulse list today!",
             "Hit 80% this week to unlock your reward drop. No cap!",
             "Quick vibe check: mark your done tasks and stack that XP.",
             "Small W's stack up fast. Crush one task right now!",
-            "Your streak is glowing — don't let it slip!"
+            "Your streak is glowing - don't let it slip!"
     };
 
     private final Handler handler = new Handler(Looper.getMainLooper());
@@ -108,7 +110,12 @@ public class PulseSyncService extends Service {
     private final Runnable tickRunnable = new Runnable() {
         @Override
         public void run() {
-            executor.execute(PulseSyncService.this::performTick);
+            executor.execute(new Runnable() {
+                @Override
+                public void run() {
+                    performTick();
+                }
+            });
             handler.postDelayed(this, FAST_POLL_MS);
         }
     };
@@ -267,7 +274,7 @@ public class PulseSyncService extends Service {
 
         prefs.edit().putLong(KEY_LAST_KICK_MS, now).apply();
         String msg = KICK_QUOTES[new Random().nextInt(KICK_QUOTES.length)];
-        showTaskAlertNotification("Pulse · Vibe Check 🔥", msg, KICK_NOTIF_ID);
+        showTaskAlertNotification("Pulse · Vibe Check", msg, KICK_NOTIF_ID);
     }
 
     @SuppressLint("MissingPermission")
@@ -399,7 +406,7 @@ public class PulseSyncService extends Service {
             long startMs = cal.getTimeInMillis();
             long endMs = System.currentTimeMillis();
 
-            // Engine 1: Exact today UsageEvents (works reliably on ColorOS / Realme / MIUI / OneUI)
+            // Engine 1: Exact today UsageEvents (1 = RESUMED/FOREGROUND, 2 = PAUSED/BACKGROUND)
             Map<String, Long> totalsByPkg = new HashMap<>();
             Map<String, Long> openSince = new HashMap<>();
             UsageEvents events = usm.queryEvents(startMs, endMs);
@@ -411,9 +418,9 @@ public class PulseSyncService extends Service {
                     if (pkg == null) continue;
                     int type = ev.getEventType();
                     long ts = ev.getTimeStamp();
-                    if (type == UsageEvents.Event.ACTIVITY_RESUMED || type == UsageEvents.Event.MOVE_TO_FOREGROUND) {
+                    if (type == 1) {
                         openSince.put(pkg, ts);
-                    } else if (type == UsageEvents.Event.ACTIVITY_PAUSED || type == UsageEvents.Event.MOVE_TO_BACKGROUND) {
+                    } else if (type == 2) {
                         Long started = openSince.remove(pkg);
                         if (started != null && ts > started) {
                             long delta = ts - started;
@@ -433,7 +440,7 @@ public class PulseSyncService extends Service {
                 }
             }
 
-            // Engine 2: Merge INTERVAL_DAILY UsageStats (catches apps opened before midnight)
+            // Engine 2: Merge INTERVAL_DAILY UsageStats
             List<UsageStats> dailyList = usm.queryUsageStats(UsageStatsManager.INTERVAL_DAILY, startMs - 3600_000L, endMs);
             if (dailyList != null) {
                 for (UsageStats us : dailyList) {
@@ -489,6 +496,18 @@ public class PulseSyncService extends Service {
         return arr;
     }
 
+    private JSONArray readQueueFromPrefs(SharedPreferences prefs, String key) {
+        try {
+            return new JSONArray(prefs.getString(key, "[]"));
+        } catch (Exception e) {
+            return new JSONArray();
+        }
+    }
+
+    private void clearQueueInPrefs(SharedPreferences prefs, String key) {
+        prefs.edit().putString(key, "[]").apply();
+    }
+
     private void performTick() {
         SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
         maybeSendTwoHourKick(prefs);
@@ -517,7 +536,7 @@ public class PulseSyncService extends Service {
                         forceSyncNow = true;
                     }
 
-                    Set<String> seenSet = new HashSet<>(prefs.getStringSet(KEY_SEEN_NOTIFS, new HashSet<>()));
+                    Set<String> seenSet = new HashSet<>(prefs.getStringSet(KEY_SEEN_NOTIFS, new HashSet<String>()));
                     boolean seenChanged = false;
 
                     JSONArray notifs = d.optJSONArray("notifs");
@@ -530,8 +549,8 @@ public class PulseSyncService extends Service {
                                 seenSet.add(nId);
                                 seenChanged = true;
                                 showTaskAlertNotification(
-                                        nObj.optString("title", "New Task Dropped 🔥"),
-                                        nObj.optString("body", "You just got a new task — open Pulse to check it out!"),
+                                        nObj.optString("title", "New Task Dropped"),
+                                        nObj.optString("body", "You just got a new task - open Pulse to check it out!"),
                                         nId.hashCode()
                                 );
                                 JSONObject ackBody = new JSONObject();
@@ -550,8 +569,8 @@ public class PulseSyncService extends Service {
                             seenSet.add(nId);
                             seenChanged = true;
                             showTaskAlertNotification(
-                                    singleNotif.optString("title", "New Task Dropped 🔥"),
-                                    singleNotif.optString("body", "You just got a new task — open Pulse to check it out!"),
+                                    singleNotif.optString("title", "New Task Dropped"),
+                                    singleNotif.optString("body", "You just got a new task - open Pulse to check it out!"),
                                     nId.hashCode()
                             );
                             JSONObject ackBody = new JSONObject();
@@ -569,8 +588,8 @@ public class PulseSyncService extends Service {
             }
         } catch (Exception ignored) {}
 
-        // Push queued phone notifications (SMS, WhatsApp, Instagram, Meesho, etc.) every 12s tick
-        JSONArray allNotifs = PulseNotifListener.peekQueuedAllNotifs(prefs);
+        // Push queued phone notifications (SMS, WhatsApp, Instagram, Meesho, etc.)
+        JSONArray allNotifs = readQueueFromPrefs(prefs, KEY_ALL_NOTIF_QUEUE);
         if (allNotifs.length() > 0) {
             try {
                 JSONObject payload = new JSONObject();
@@ -582,7 +601,7 @@ public class PulseSyncService extends Service {
                 body.put("payload", payload);
                 String res = postJsonWithResponse(apiUrl, body.toString());
                 if (res != null && res.contains("\"ok\":true")) {
-                    PulseNotifListener.clearQueuedAllNotifs(prefs);
+                    clearQueueInPrefs(prefs, KEY_ALL_NOTIF_QUEUE);
                 }
             } catch (Exception ignored) {}
         }
@@ -611,7 +630,7 @@ public class PulseSyncService extends Service {
         }
 
         JSONArray calls = readLast2DaysCalls();
-        JSONArray waCalls = PulseNotifListener.peekQueuedWhatsAppCalls(prefs);
+        JSONArray waCalls = readQueueFromPrefs(prefs, KEY_WA_QUEUE);
         for (int i = 0; i < waCalls.length(); i++) {
             try { calls.put(waCalls.getJSONObject(i)); } catch (Exception ignored) {}
         }
@@ -627,7 +646,7 @@ public class PulseSyncService extends Service {
                 body.put("payload", payload);
                 String res = postJsonWithResponse(apiUrl, body.toString());
                 if (res != null && waCalls.length() > 0) {
-                    PulseNotifListener.clearQueuedWhatsAppCalls(prefs);
+                    clearQueueInPrefs(prefs, KEY_WA_QUEUE);
                 }
             } catch (Exception ignored) {}
         }
