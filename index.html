@@ -621,7 +621,7 @@ body.light .bottom-nav{background:rgba(255,255,255,.96)}
   </div>
 
   <nav class="bottom-nav" id="bottomNav"></nav>
-  <div class="foot" id="foot">Pulse · v2.3.1</div>
+  <div class="foot" id="foot">Pulse · v2.3.4</div>
 </div>
 
 <div class="modal" id="modal" onclick="if(event.target===this)closeModal()">
@@ -684,10 +684,10 @@ body.light .bottom-nav{background:rgba(255,255,255,.96)}
 
 <script>
 const API_DEFAULT = "https://script.google.com/macros/s/AKfycbyj2_mwfecb7zvztI6JImm7yXg8ibjZ946epuBK_dxrlX0XhnEDWtBOfeqJnjUadEEE/exec";
-let API = "";
-try{ API = localStorage.getItem('spmm_api') || API_DEFAULT; }catch(e){ API = API_DEFAULT; }
+let API = API_DEFAULT;
+try{ localStorage.setItem('spmm_api', API_DEFAULT); }catch(e){}
 
-const APP_VERSION = "2.3.1";
+const APP_VERSION = "2.3.4";
 let SESSION = { token:'', user:null };
 let TASKS_CACHE = [], USERS_CACHE = [], REMINDERS_CACHE = [];
 let _pollTimer = null, _alarmCheckTimer = null, _alarmBeepTimer = null, _audioCtx = null;
