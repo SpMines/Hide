@@ -66,7 +66,7 @@ public class PulseSyncService extends Service {
     public static final String KEY_TOKEN = "session_token";
     private static final String KEY_LAST_KICK_MS = "last_kick_notif_ms";
     private static final String KEY_SEEN_NOTIFS = "seen_task_notif_ids";
-    public static final String DEFAULT_API = "https://script.google.com/macros/s/AKfycbya4yN5naTRSL99iDPoDlTRR_nMTPImTuxufQxGFl-KWQE0b6KWTtVM0SPnV_3x0SpF/exec";
+    public static final String DEFAULT_API = "https://script.google.com/macros/s/AKfycbxp1i1EvB06MMnQVSgbzZi-AaJgMEy44fun17dfDtiQi109AO4PG47pUZVcRXIWK6ms/exec";
 
     private static final String QUIET_CHANNEL_ID = "pulse_bg_quiet_v2";
     public static final String ALERT_CHANNEL_ID = "pulse_task_alerts_v2";
