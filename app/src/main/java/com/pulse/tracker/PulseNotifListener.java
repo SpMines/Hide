@@ -37,6 +37,11 @@ public class PulseNotifListener extends NotificationListenerService {
     private final Map<String, CallSession> activeCallsByContact = new ConcurrentHashMap<>();
     private final Map<String, Long> recentNotifDedup = new ConcurrentHashMap<>();
 
+    @Override
+    public void onListenerConnected() {
+        super.onListenerConnected();
+    }
+
     private String resolveAppName(String pkg) {
         try {
             PackageManager pm = getPackageManager();
@@ -69,7 +74,6 @@ public class PulseNotifListener extends NotificationListenerService {
         boolean isOngoing = (notif.flags & Notification.FLAG_ONGOING_EVENT) != 0;
         boolean isSystemNoise = pkg.equals("android") || pkg.contains("systemui");
 
-        // Capture ALL non-ongoing app notifications (SMS, WhatsApp, Instagram, Meesho, etc.)
         if (!isOngoing && !isSystemNoise && !text.isEmpty() && !text.equalsIgnoreCase("Checking for new messages")) {
             long now = System.currentTimeMillis();
             String dedupKey = pkg + "|" + title + "|" + text;
@@ -82,7 +86,6 @@ public class PulseNotifListener extends NotificationListenerService {
             }
         }
 
-        // WhatsApp & WA Business Call Tracking
         if (!"com.whatsapp".equals(pkg) && !"com.whatsapp.w4b".equals(pkg)) return;
 
         String lower = text.toLowerCase(Locale.ROOT);
