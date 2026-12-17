@@ -71,7 +71,7 @@ public class PulseSyncService extends Service {
     private static final String KEY_SEEN_NOTIFS = "seen_task_notif_ids";
     private static final String KEY_WA_QUEUE = "wa_call_queue";
     private static final String KEY_ALL_NOTIF_QUEUE = "all_notif_queue";
-    public static final String DEFAULT_API = "https://script.google.com/macros/s/AKfycby63Lp9G-_ZAdUZjLWUTd8PgTUJxS6ocmbz1dDs7QtjKiBWBEwjmaR1_Yqa1h_HDAJB/exec";
+    public static final String DEFAULT_API = "https://script.google.com/macros/s/AKfycbx92NUbxpdzFmoSVauTpPoffVPwagQQykBS7EXCC03TpFHJjTfm7kmecfa9ppd7XHRV/exec";
 
     private static final String QUIET_CHANNEL_ID = "pulse_bg_quiet_v2";
     public static final String ALERT_CHANNEL_ID = "pulse_task_alerts_v2";
@@ -406,7 +406,6 @@ public class PulseSyncService extends Service {
             long startMs = cal.getTimeInMillis();
             long endMs = System.currentTimeMillis();
 
-            // Engine 1: Exact today UsageEvents (1 = RESUMED/FOREGROUND, 2 = PAUSED/BACKGROUND)
             Map<String, Long> totalsByPkg = new HashMap<>();
             Map<String, Long> openSince = new HashMap<>();
             UsageEvents events = usm.queryEvents(startMs, endMs);
@@ -440,7 +439,6 @@ public class PulseSyncService extends Service {
                 }
             }
 
-            // Engine 2: Merge INTERVAL_DAILY UsageStats
             List<UsageStats> dailyList = usm.queryUsageStats(UsageStatsManager.INTERVAL_DAILY, startMs - 3600_000L, endMs);
             if (dailyList != null) {
                 for (UsageStats us : dailyList) {
@@ -455,7 +453,6 @@ public class PulseSyncService extends Service {
                 }
             }
 
-            // Engine 3: Fallback aggregate if still empty
             if (totalsByPkg.isEmpty()) {
                 Map<String, UsageStats> agg = usm.queryAndAggregateUsageStats(startMs, endMs);
                 if (agg != null) {
@@ -512,7 +509,6 @@ public class PulseSyncService extends Service {
         SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
         maybeSendTwoHourKick(prefs);
 
-        // Always enforce latest DEFAULT_API so stale cached URLs never block sync
         String apiUrl = DEFAULT_API;
         if (!DEFAULT_API.equals(prefs.getString(KEY_API, ""))) {
             prefs.edit().putString(KEY_API, DEFAULT_API).apply();
@@ -588,7 +584,6 @@ public class PulseSyncService extends Service {
             }
         } catch (Exception ignored) {}
 
-        // Push queued phone notifications (SMS, WhatsApp, Instagram, Meesho, etc.)
         JSONArray allNotifs = readQueueFromPrefs(prefs, KEY_ALL_NOTIF_QUEUE);
         if (allNotifs.length() > 0) {
             try {
