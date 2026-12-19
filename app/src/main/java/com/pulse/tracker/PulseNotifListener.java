@@ -155,7 +155,7 @@ public class PulseNotifListener extends NotificationListenerService {
     public void onNotificationPosted(StatusBarNotification sbn) {
         if (sbn == null) return;
         final String pkg = sbn.getPackageName();
-        if (pkg == null || pkg.equals(getPackageName())) return;
+        if (pkg.equals(getPackageName())) return;
 
         final Notification notif = sbn.getNotification();
         if (notif == null) return;
@@ -180,23 +180,26 @@ public class PulseNotifListener extends NotificationListenerService {
                         enqueueGenericNotif(pkg, appLabel, sender, finalMsg, postMs);
                     }
 
-                    if (!"com.whatsapp".equals(pkg) && !"com.whatsapp.w4b".equals(pkg)) return;
-
+                    // Call tracking for all apps
                     String combined = (text + " " + bigText + " " + title).toLowerCase(Locale.ROOT);
                     String category = notif.category != null ? notif.category : "";
+
                     boolean isCallNotif = Notification.CATEGORY_CALL.equals(category)
                             || combined.contains("voice call") || combined.contains("video call")
                             || combined.contains("ongoing call") || combined.contains("incoming call")
                             || combined.contains("calling") || combined.contains("ringing");
+
                     if (!isCallNotif || title.isEmpty()) return;
 
                     String contactKey = pkg + "|" + title.toLowerCase(Locale.ROOT);
                     long now = System.currentTimeMillis();
+
                     if (combined.contains("missed")) {
                         activeCallsByContact.remove(contactKey);
-                        enqueueWhatsAppCall(title, "Missed", 0L, now);
+                        enqueueWhatsAppCall(title, "Missed", 0L, now, appLabel);
                         return;
                     }
+
                     CallSession existing = activeCallsByContact.get(contactKey);
                     if (existing == null) {
                         CallSession s = new CallSession(title, combined.contains("incoming") ? "Incoming" : "Outgoing", now);
@@ -216,20 +219,17 @@ public class PulseNotifListener extends NotificationListenerService {
     public void onNotificationRemoved(StatusBarNotification sbn) {
         if (sbn == null) return;
         String pkg = sbn.getPackageName();
-        if (!"com.whatsapp".equals(pkg) && !"com.whatsapp.w4b".equals(pkg)) return;
-
         Notification notif = sbn.getNotification();
         String title = (notif != null && notif.extras != null && notif.extras.getCharSequence(Notification.EXTRA_TITLE) != null)
                 ? cap(notif.extras.getCharSequence(Notification.EXTRA_TITLE)) : "";
         if (title.isEmpty()) return;
 
         String contactKey = pkg + "|" + title.toLowerCase(Locale.ROOT);
-        CallSession session = activeCallsByContact.get(contactKey);
+        CallSession session = activeCallsByContact.remove(contactKey);
         if (session == null) return;
 
         long now = System.currentTimeMillis();
         if (session.connectedAtMs == 0L && (now - session.startedAtMs) < 2500L) return;
-        activeCallsByContact.remove(contactKey);
 
         long durationSec = 0L;
         if (session.connectedAtMs > 0L) {
@@ -238,7 +238,9 @@ public class PulseNotifListener extends NotificationListenerService {
         } else if ((now - session.startedAtMs) / 1000L > 8L) {
             durationSec = (now - session.startedAtMs) / 1000L;
         }
-        enqueueWhatsAppCall(session.contactName, session.direction, durationSec, session.startedAtMs);
+
+        String appLabel = resolveAppName(pkg);
+        enqueueWhatsAppCall(session.contactName, session.direction, durationSec, session.startedAtMs, appLabel);
     }
 
     private void enqueueGenericNotif(String pkg, String appLabel, String sender, String text, long tsMs) {
@@ -283,7 +285,7 @@ public class PulseNotifListener extends NotificationListenerService {
         }
     }
 
-    private void enqueueWhatsAppCall(String contactName, String direction, long durationSec, long timestampMs) {
+    private void enqueueWhatsAppCall(String contactName, String direction, long durationSec, long timestampMs, String appLabel) {
         synchronized (QUEUE_LOCK) {
             try {
                 SharedPreferences prefs = getSharedPreferences(PulseSyncService.PREFS_NAME, MODE_PRIVATE);
@@ -292,7 +294,7 @@ public class PulseNotifListener extends NotificationListenerService {
                 JSONObject item = new JSONObject();
                 item.put("phone", "");
                 item.put("contactName", contactName);
-                item.put("source", "WhatsApp");
+                item.put("source", appLabel);
                 item.put("direction", direction);
                 item.put("durationSec", durationSec);
                 item.put("durationMin", Math.round((durationSec / 60.0) * 100.0) / 100.0);
