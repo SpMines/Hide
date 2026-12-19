@@ -5,6 +5,10 @@ on:
     branches: [ main ]
   workflow_dispatch:
 
+concurrency:
+  group: pulse-apk-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -23,8 +27,10 @@ jobs:
         with:
           packages: 'platform-tools'
 
-      - name: Install Android SDK 34 packages
-        run: sdkmanager "platforms;android-34" "build-tools;34.0.0"
+      - name: Accept licenses and install Android SDK 34 packages
+        run: |
+          yes | sdkmanager --licenses > /dev/null 2>&1 || true
+          sdkmanager "platforms;android-34" "build-tools;34.0.0"
 
       - name: Set up Gradle 8.7
         uses: gradle/actions/setup-gradle@v6
@@ -34,7 +40,7 @@ jobs:
           cache-provider: basic
 
       - name: Build Debug APK
-        run: gradle assembleDebug --no-daemon
+        run: gradle assembleDebug --no-daemon --stacktrace
 
       - name: Upload Pulse APK
         uses: actions/upload-artifact@v7
