@@ -2,48 +2,152 @@ name: Build Pulse APK
 
 on:
   push:
-    branches: [ main ]
+    branches: [ main, master ]
   workflow_dispatch:
-
-concurrency:
-  group: pulse-apk-${{ github.ref }}
-  cancel-in-progress: true
 
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@v4
 
       - name: Set up JDK 17
-        uses: actions/setup-java@v6
+        uses: actions/setup-java@v4
         with:
-          distribution: 'temurin'
+          distribution: temurin
           java-version: '17'
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v4
-        with:
-          packages: 'platform-tools'
-
-      - name: Accept licenses and install Android SDK 34 packages
+      - name: Configure Android SDK and Launcher Icons
+        shell: bash
         run: |
-          yes | sdkmanager --licenses > /dev/null 2>&1 || true
-          sdkmanager "platforms;android-34" "build-tools;34.0.0"
+          set -euo pipefail
+          SDK_PATH="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          echo "ANDROID_HOME=$SDK_PATH" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_PATH" >> "$GITHUB_ENV"
+          echo "sdk.dir=$SDK_PATH" > local.properties
 
-      - name: Set up Gradle 8.7
+          mkdir -p "$SDK_PATH/licenses"
+          printf "\n24333f8a63b6825ea9c5514f83c2829b004d1fee\n8933bad161af4178b1185d1a37fbf41ea5269c55\nd56f5187479451eabf01fb78af6dfcb131a6481e\n" > "$SDK_PATH/licenses/android-sdk-license"
+
+          SDKMANAGER=""
+          for candidate in \
+            "$SDK_PATH/cmdline-tools/latest/bin/sdkmanager" \
+            "$SDK_PATH/cmdline-tools/bin/sdkmanager" \
+            "$SDK_PATH/tools/bin/sdkmanager"; do
+            if [ -x "$candidate" ]; then
+              SDKMANAGER="$candidate"
+              break
+            fi
+          done
+
+          if [ -n "$SDKMANAGER" ]; then
+            set +o pipefail
+            yes | "$SDKMANAGER" --sdk_root="$SDK_PATH" --licenses >/dev/null 2>&1 || true
+            yes | "$SDKMANAGER" --sdk_root="$SDK_PATH" "platforms;android-34" "build-tools;34.0.0" || true
+            set -o pipefail
+          fi
+
+          mkdir -p app/src/main/res/mipmap-hdpi app/src/main/res/mipmap-xhdpi app/src/main/res/mipmap-xxhdpi
+
+          python3 - << 'PYEOF'
+          import os, struct, subprocess, zlib
+
+          src = "Gemini_Generated_Image.png"
+          targets = [
+              ("app/src/main/res/mipmap-hdpi/ic_launcher.png", 72),
+              ("app/src/main/res/mipmap-xhdpi/ic_launcher.png", 96),
+              ("app/src/main/res/mipmap-xxhdpi/ic_launcher.png", 144),
+          ]
+
+          def write_fallback_png(path, size):
+              raw = b"".join(b"\x00" + b"\x22\xc5\x5e\xff" * size for _ in range(size))
+              chk = lambda t, d: struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d) & 0xffffffff)
+              data = (
+                  b"\x89PNG\r\n\x1a\n"
+                  + chk(b"IHDR", struct.pack(">IIBBBBB", size, size, 8, 6, 0, 0, 0))
+                  + chk(b"IDAT", zlib.compress(raw))
+                  + chk(b"IEND", b"")
+              )
+              with open(path, "wb") as f:
+                  f.write(data)
+
+          def is_valid_png(path):
+              try:
+                  with open(path, "rb") as f:
+                      return f.read(8) == b"\x89PNG\r\n\x1a\n"
+              except Exception:
+                  return False
+
+          converted = False
+          if os.path.isfile(src):
+              try:
+                  from PIL import Image
+                  with Image.open(src) as im:
+                      im = im.convert("RGBA")
+                      for out_path, sz in targets:
+                          im.resize((sz, sz), Image.LANCZOS).save(out_path, format="PNG")
+                  converted = True
+              except Exception:
+                  pass
+
+              if not converted:
+                  for cmd_name in ("magick", "convert"):
+                      try:
+                          for out_path, sz in targets:
+                              subprocess.run(
+                                  [cmd_name, src, "-resize", f"{sz}x{sz}!", f"PNG32:{out_path}"],
+                                  check=True,
+                                  stdout=subprocess.DEVNULL,
+                                  stderr=subprocess.DEVNULL,
+                              )
+                          converted = True
+                          break
+                      except Exception:
+                          converted = False
+
+              if not converted and is_valid_png(src):
+                  with open(src, "rb") as rf:
+                      blob = rf.read()
+                  for out_path, _ in targets:
+                      with open(out_path, "wb") as wf:
+                          wf.write(blob)
+                  converted = True
+
+          if not converted:
+              for out_path, sz in targets:
+                  write_fallback_png(out_path, sz)
+          PYEOF
+
+      - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v6
         with:
-          gradle-version: '8.7'
-          validate-wrappers: false
-          cache-provider: basic
+          gradle-version: '8.5'
 
       - name: Build Debug APK
-        run: gradle assembleDebug --no-daemon --stacktrace
+        shell: bash
+        run: |
+          set -euo pipefail
+          CMD="gradle"
+          if [ -f "./gradlew" ]; then
+            chmod +x ./gradlew
+            CMD="./gradlew"
+          fi
+
+          for attempt in 1 2 3; do
+            echo "Build attempt $attempt of 3..."
+            if $CMD assembleDebug --no-daemon --stacktrace; then
+              exit 0
+            fi
+            if [ "$attempt" -lt 3 ]; then
+              echo "Attempt $attempt failed. Retrying in 30s..."
+              sleep 30
+            fi
+          done
+          exit 1
 
       - name: Upload Pulse APK
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@v4
         with:
           name: Pulse-App-APK
           path: app/build/outputs/apk/debug/app-debug.apk
