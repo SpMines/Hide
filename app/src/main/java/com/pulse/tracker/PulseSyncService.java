@@ -8,17 +8,12 @@ import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.app.Service;
-import android.app.usage.UsageEvents;
-import android.app.usage.UsageStats;
-import android.app.usage.UsageStatsManager;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
-import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
 import android.content.pm.ServiceInfo;
-import android.database.Cursor;
 import android.location.Location;
 import android.location.LocationListener;
 import android.location.LocationManager;
@@ -31,11 +26,6 @@ import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
 import android.os.SystemClock;
-import android.os.VibrationEffect;
-import android.os.Vibrator;
-import android.os.VibratorManager;
-import android.provider.CallLog;
-import android.provider.ContactsContract;
 import android.provider.Settings;
 import android.service.notification.NotificationListenerService;
 
@@ -52,15 +42,7 @@ import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
-import java.text.SimpleDateFormat;
-import java.util.Calendar;
-import java.util.Date;
-import java.util.HashMap;
 import java.util.HashSet;
-import java.util.List;
-import java.util.Locale;
-import java.util.Map;
-import java.util.Random;
 import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -176,16 +158,16 @@ public class PulseSyncService extends Service {
     public static void triggerOneShotVibration(Context ctx, long[] pattern) {
         if (ctx == null) return;
         try {
-            Vibrator vib;
+            android.os.Vibrator vib;
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                VibratorManager vm = (VibratorManager) ctx.getSystemService(Context.VIBRATOR_MANAGER_SERVICE);
+                android.os.VibratorManager vm = (android.os.VibratorManager) ctx.getSystemService(Context.VIBRATOR_MANAGER_SERVICE);
                 vib = vm != null ? vm.getDefaultVibrator() : null;
             } else {
-                vib = (Vibrator) ctx.getSystemService(Context.VIBRATOR_SERVICE);
+                vib = (android.os.Vibrator) ctx.getSystemService(Context.VIBRATOR_SERVICE);
             }
             if (vib != null && vib.hasVibrator()) {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                    vib.vibrate(VibrationEffect.createWaveform(pattern, -1));
+                    vib.vibrate(android.os.VibrationEffect.createWaveform(pattern, -1));
                 } else {
                     vib.vibrate(pattern, -1);
                 }
@@ -234,8 +216,6 @@ public class PulseSyncService extends Service {
         } catch (Throwable ignored) {}
     }
 
-    // Called automatically on Android 15+ (API 35+) if dataSync reaches its 6-hour limit.
-    // Intentionally omits @Override so it compiles on both compileSdk 34 and compileSdk 35+.
     public void onTimeout(int startId, int fgsType) {
         isRunning = false;
         handler.removeCallbacks(tickRunnable);
@@ -349,7 +329,7 @@ public class PulseSyncService extends Service {
         if (now - lastKick < KICK_INTERVAL_MS) return;
 
         prefs.edit().putLong(KEY_LAST_KICK_MS, now).apply();
-        String msg = KICK_QUOTES[new Random().nextInt(KICK_QUOTES.length)];
+        String msg = KICK_QUOTES[new java.util.Random().nextInt(KICK_QUOTES.length)];
         showTaskAlertNotification("Pulse · Vibe Check", msg, KICK_NOTIF_ID);
     }
 
@@ -388,185 +368,6 @@ public class PulseSyncService extends Service {
             }
         }
         return best;
-    }
-
-    private String resolveContactName(String phoneNumber) {
-        if (phoneNumber == null || phoneNumber.trim().isEmpty()) return "Unknown";
-        if (ContextCompat.checkSelfPermission(this, Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) {
-            return "Unknown";
-        }
-        try {
-            Uri uri = Uri.withAppendedPath(ContactsContract.PhoneLookup.CONTENT_FILTER_URI, Uri.encode(phoneNumber));
-            try (Cursor c = getContentResolver().query(uri, new String[]{ContactsContract.PhoneLookup.DISPLAY_NAME}, null, null, null)) {
-                if (c != null && c.moveToFirst()) {
-                    String displayName = c.getString(0);
-                    if (displayName != null && !displayName.trim().isEmpty()) return displayName.trim();
-                }
-            }
-        } catch (Throwable ignored) {}
-        return "Unknown";
-    }
-
-    private JSONArray readLast2DaysCalls() {
-        JSONArray arr = new JSONArray();
-        if (ContextCompat.checkSelfPermission(this, Manifest.permission.READ_CALL_LOG) != PackageManager.PERMISSION_GRANTED) {
-            return arr;
-        }
-        long twoDaysAgoMs = System.currentTimeMillis() - (2L * 24L * 60L * 60L * 1000L);
-        String[] projection = new String[]{
-                CallLog.Calls.NUMBER,
-                CallLog.Calls.CACHED_NAME,
-                CallLog.Calls.TYPE,
-                CallLog.Calls.DATE,
-                CallLog.Calls.DURATION,
-                CallLog.Calls.PHONE_ACCOUNT_COMPONENT_NAME
-        };
-        try (Cursor cursor = getContentResolver().query(
-                CallLog.Calls.CONTENT_URI,
-                projection,
-                CallLog.Calls.DATE + " >= ?",
-                new String[]{String.valueOf(twoDaysAgoMs)},
-                CallLog.Calls.DATE + " DESC"
-        )) {
-            if (cursor != null) {
-                SimpleDateFormat sdf = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault());
-                int count = 0;
-                while (cursor.moveToNext() && count < 180) {
-                    String number = cursor.getString(0);
-                    String cachedName = cursor.getString(1);
-                    int typeCode = cursor.getInt(2);
-                    long dateMs = cursor.getLong(3);
-                    long durationSec = cursor.getLong(4);
-                    String acct = cursor.getString(5);
-
-                    String finalName = (cachedName != null && !cachedName.trim().isEmpty())
-                            ? cachedName.trim()
-                            : resolveContactName(number);
-                    String source = (acct != null && acct.toLowerCase(Locale.ROOT).contains("whatsapp")) ? "WhatsApp" : "SIM";
-
-                    String direction = "Unknown";
-                    if (typeCode == CallLog.Calls.INCOMING_TYPE) direction = "Incoming";
-                    else if (typeCode == CallLog.Calls.OUTGOING_TYPE) direction = "Outgoing";
-                    else if (typeCode == CallLog.Calls.MISSED_TYPE) direction = "Missed";
-                    else if (typeCode == CallLog.Calls.REJECTED_TYPE) direction = "Rejected";
-
-                    double mins = Math.round((durationSec / 60.0) * 100.0) / 100.0;
-
-                    JSONObject item = new JSONObject();
-                    item.put("phone", number != null ? number : "");
-                    item.put("contactName", finalName);
-                    item.put("source", source);
-                    item.put("direction", direction);
-                    item.put("durationSec", durationSec);
-                    item.put("durationMin", mins);
-                    item.put("loggedAt", sdf.format(new Date(dateMs)));
-                    arr.put(item);
-                    count++;
-                }
-            }
-        } catch (Throwable ignored) {}
-        return arr;
-    }
-
-    private JSONArray readTodayAppUsage() {
-        JSONArray arr = new JSONArray();
-        try {
-            UsageStatsManager usm = (UsageStatsManager) getSystemService(Context.USAGE_STATS_SERVICE);
-            if (usm == null) return arr;
-
-            Calendar cal = Calendar.getInstance();
-            cal.set(Calendar.HOUR_OF_DAY, 0);
-            cal.set(Calendar.MINUTE, 0);
-            cal.set(Calendar.SECOND, 0);
-            cal.set(Calendar.MILLISECOND, 0);
-            long startMs = cal.getTimeInMillis();
-            long endMs = System.currentTimeMillis();
-
-            Map<String, Long> totalsByPkg = new HashMap<>();
-            Map<String, Long> openSince = new HashMap<>();
-            UsageEvents events = usm.queryEvents(startMs, endMs);
-            if (events != null) {
-                UsageEvents.Event ev = new UsageEvents.Event();
-                while (events.hasNextEvent()) {
-                    events.getNextEvent(ev);
-                    String pkg = ev.getPackageName();
-                    if (pkg == null) continue;
-                    int type = ev.getEventType();
-                    long ts = ev.getTimeStamp();
-                    if (type == 1) {
-                        openSince.put(pkg, ts);
-                    } else if (type == 2) {
-                        Long started = openSince.remove(pkg);
-                        if (started != null && ts > started) {
-                            long delta = ts - started;
-                            if (delta > 0L && delta < 12L * 3600_000L) {
-                                Long prev = totalsByPkg.get(pkg);
-                                totalsByPkg.put(pkg, (prev != null ? prev : 0L) + delta);
-                            }
-                        }
-                    }
-                }
-                for (Map.Entry<String, Long> open : openSince.entrySet()) {
-                    long delta = endMs - open.getValue();
-                    if (delta > 0L && delta < 4L * 3600_000L) {
-                        Long prev = totalsByPkg.get(open.getKey());
-                        totalsByPkg.put(open.getKey(), (prev != null ? prev : 0L) + delta);
-                    }
-                }
-            }
-
-            List<UsageStats> dailyList = usm.queryUsageStats(UsageStatsManager.INTERVAL_DAILY, startMs - 3600_000L, endMs);
-            if (dailyList != null) {
-                for (UsageStats us : dailyList) {
-                    if (us == null || us.getPackageName() == null) continue;
-                    if (us.getLastTimeUsed() < startMs) continue;
-                    long fgMs = us.getTotalTimeInForeground();
-                    if (fgMs > 0L) {
-                        String pkg = us.getPackageName();
-                        Long prev = totalsByPkg.get(pkg);
-                        totalsByPkg.put(pkg, Math.max(prev != null ? prev : 0L, fgMs));
-                    }
-                }
-            }
-
-            if (totalsByPkg.isEmpty()) {
-                Map<String, UsageStats> agg = usm.queryAndAggregateUsageStats(startMs, endMs);
-                if (agg != null) {
-                    for (Map.Entry<String, UsageStats> e : agg.entrySet()) {
-                        UsageStats us = e.getValue();
-                        if (us != null && us.getLastTimeUsed() >= startMs && us.getTotalTimeInForeground() > 0L) {
-                            totalsByPkg.put(e.getKey(), us.getTotalTimeInForeground());
-                        }
-                    }
-                }
-            }
-
-            PackageManager pm = getPackageManager();
-            for (Map.Entry<String, Long> entry : totalsByPkg.entrySet()) {
-                String pkg = entry.getKey();
-                long fgMs = entry.getValue();
-                if (pkg == null || fgMs < 10_000L) continue;
-                String lowerPkg = pkg.toLowerCase(Locale.ROOT);
-                if (lowerPkg.contains("systemui") || lowerPkg.contains("launcher") || lowerPkg.equals("android")) continue;
-
-                String appName = pkg;
-                try {
-                    ApplicationInfo ai = pm.getApplicationInfo(pkg, 0);
-                    CharSequence lbl = pm.getApplicationLabel(ai);
-                    if (lbl != null && lbl.length() > 0) appName = lbl.toString();
-                } catch (Throwable ignored) {}
-
-                double mins = Math.round((fgMs / 60000.0) * 10.0) / 10.0;
-                if (mins < 0.2) continue;
-
-                JSONObject obj = new JSONObject();
-                obj.put("packageName", pkg);
-                obj.put("appName", appName);
-                obj.put("minutes", mins);
-                arr.put(obj);
-            }
-        } catch (Throwable ignored) {}
-        return arr;
     }
 
     private JSONArray peekQueueBatch(SharedPreferences prefs, String key, int maxItems) {
@@ -735,7 +536,6 @@ public class PulseSyncService extends Service {
             }
         } catch (Throwable ignored) {}
 
-        // Batch-deliver up to 100 queued notifications; remove only confirmed delivered entries
         JSONArray notifBatch = peekQueueBatch(prefs, KEY_ALL_NOTIF_QUEUE, MAX_NOTIF_BATCH);
         if (notifBatch.length() > 0) {
             try {
@@ -776,15 +576,11 @@ public class PulseSyncService extends Service {
             } catch (Throwable ignored) {}
         }
 
-        JSONArray calls = readLast2DaysCalls();
         JSONArray waCalls = peekQueueBatch(prefs, KEY_WA_QUEUE, 100);
-        for (int i = 0; i < waCalls.length(); i++) {
-            try { calls.put(waCalls.getJSONObject(i)); } catch (Throwable ignored) {}
-        }
-        if (calls.length() > 0) {
+        if (waCalls.length() > 0) {
             try {
                 JSONObject payload = new JSONObject();
-                payload.put("calls", calls);
+                payload.put("calls", waCalls);
                 payload.put("reqId", forceSyncNow ? "1" : "");
 
                 JSONObject body = new JSONObject();
@@ -792,26 +588,9 @@ public class PulseSyncService extends Service {
                 body.put("token", token);
                 body.put("payload", payload);
                 String res = postJsonWithResponse(apiUrl, body.toString());
-                if (isOkResponse(res) && waCalls.length() > 0) {
+                if (isOkResponse(res)) {
                     removeDeliveredWaCalls(prefs, waCalls);
                 }
-            } catch (Throwable ignored) {}
-        }
-
-        JSONArray apps = readTodayAppUsage();
-        if (apps.length() > 0) {
-            try {
-                String todayStr = new SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(new Date());
-                JSONObject payload = new JSONObject();
-                payload.put("dateStr", todayStr);
-                payload.put("apps", apps);
-                payload.put("reqId", forceSyncNow ? "1" : "");
-
-                JSONObject body = new JSONObject();
-                body.put("action", "pushAppUsage");
-                body.put("token", token);
-                body.put("payload", payload);
-                postJsonWithResponse(apiUrl, body.toString());
             } catch (Throwable ignored) {}
         }
     }
