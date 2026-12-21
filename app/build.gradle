@@ -4,33 +4,35 @@ plugins {
 
 android {
     namespace 'com.pulse.tracker'
-    compileSdk 34
+    compileSdk 35
 
     defaultConfig {
         applicationId "com.pulse.tracker"
         minSdk 24
-        targetSdk 34
-        versionCode 26
-        versionName "2.6.0"
+        targetSdk 35
+        versionCode 34
+        versionName "3.4.0"
     }
 
     buildTypes {
+        release {
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+        }
         debug {
             minifyEnabled false
-        }
-        release {
-            minifyEnabled false
-            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }
     }
 
     compileOptions {
-        sourceCompatibility JavaVersion.VERSION_1_8
-        targetCompatibility JavaVersion.VERSION_1_8
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
     }
 }
 
 dependencies {
     implementation 'androidx.appcompat:appcompat:1.7.0'
     implementation 'androidx.core:core:1.13.1'
+    implementation 'androidx.work:work-runtime:2.9.1'
 }
