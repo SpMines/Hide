@@ -14,6 +14,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "Pulse"
+rootProject.name = "spmines-hide"
 include ':app'
-
