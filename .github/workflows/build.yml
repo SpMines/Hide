@@ -29,3 +29,4 @@ jobs:
         with:
           name: pulse-debug-apk
           path: app/build/outputs/apk/debug/*.apk
+
